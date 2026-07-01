@@ -1,4 +1,5 @@
 "use client";
+// AmolOS — root console switch
 
 import { useSentinel } from "@/lib/sentinelos/store";
 import { ThreeBackground } from "@/components/sentinelos/three-background";

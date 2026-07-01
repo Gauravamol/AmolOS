@@ -21,7 +21,7 @@ export async function GET(req: Request) {
       return new Response(header + rows, {
         headers: {
           "content-type": "text/csv",
-          "content-disposition": 'attachment; filename="sentinelos-audit.csv"',
+          "content-disposition": 'attachment; filename="amolos-audit.csv"',
         },
       });
     }

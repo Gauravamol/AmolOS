@@ -20,11 +20,11 @@ const jetbrains = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SentinelOS — The Operating System for Application Security",
+  title: "AmolOS — The Operating System for Application Security",
   description:
-    "SentinelOS is the Bootstrap of Cybersecurity. Secure any application with a single SDK and an enterprise-grade AI security infrastructure: code review, threat intelligence, AI pentesting, secret detection, and autonomous security agents.",
+    "AmolOS is the Bootstrap of Cybersecurity. Secure any application with a single SDK and an enterprise-grade AI security infrastructure: code review, threat intelligence, AI pentesting, secret detection, and autonomous security agents.",
   keywords: [
-    "SentinelOS",
+    "AmolOS",
     "cybersecurity",
     "security SDK",
     "AI security",
@@ -34,20 +34,20 @@ export const metadata: Metadata = {
     "AppSec",
     "DevSecOps",
   ],
-  authors: [{ name: "SentinelOS" }],
+  authors: [{ name: "AmolOS" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
   },
   openGraph: {
-    title: "SentinelOS — The Operating System for Application Security",
+    title: "AmolOS — The Operating System for Application Security",
     description:
       "The Bootstrap of Cybersecurity. One SDK. Enterprise-grade AI security infrastructure.",
-    siteName: "SentinelOS",
+    siteName: "AmolOS",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "SentinelOS",
+    title: "AmolOS",
     description: "The Bootstrap of Cybersecurity. One SDK. Total application security.",
   },
 };

@@ -50,7 +50,7 @@ export function LandingHero() {
         <div className="flex items-center gap-2.5">
           <LogoMark />
           <div className="leading-tight">
-            <p className="font-mono text-sm font-bold tracking-tight">Sentinel<span className="accent-cyan">OS</span></p>
+            <p className="font-mono text-sm font-bold tracking-tight">Amol<span className="accent-cyan">OS</span></p>
             <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-muted-foreground">AppSec Operating System</p>
           </div>
         </div>
@@ -89,7 +89,7 @@ export function LandingHero() {
           </h1>
 
           <p className="max-w-2xl text-base text-muted-foreground text-pretty sm:text-lg">
-            SentinelOS ships a single developer SDK for security headers, CSP, CSRF, XSS, SQL
+            AmolOS ships a single developer SDK for security headers, CSP, CSRF, XSS, SQL
             injection, rate limiting and bot protection — backed by an enterprise-grade
             infrastructure of AI reviewers, threat intelligence, autonomous pentesting and
             always-on security agents.
@@ -109,7 +109,7 @@ export function LandingHero() {
               className="flex items-center gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-6 py-3 font-mono text-sm text-muted-foreground backdrop-blur transition-colors hover:border-cyan-500/40 hover:text-foreground"
             >
               <Code2 className="h-4 w-4" />
-              npm install sentinelos
+              npm install amolos
             </a>
           </div>
 
@@ -158,7 +158,7 @@ export function LandingHero() {
           <h2 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">One platform. Eight modules. Total coverage.</h2>
           <p className="mx-auto mt-3 max-w-2xl text-sm text-muted-foreground">
             From the SDK in your codebase to autonomous agents hunting threats at the edge —
-            SentinelOS is the operating system for application security.
+            AmolOS is the operating system for application security.
           </p>
         </div>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -188,7 +188,7 @@ export function LandingHero() {
         <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 px-4 py-5 sm:flex-row sm:px-8">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <LogoMark small />
-            <span className="font-mono">SentinelOS</span>
+            <span className="font-mono">AmolOS</span>
             <span className="text-muted-foreground/50">·</span>
             <span>The Operating System for Application Security</span>
           </div>
@@ -204,9 +204,9 @@ export function LandingHero() {
 
 function TerminalDemo({ onEnter }: { onEnter: () => void }) {
   const lines = [
-    { p: "$ ", c: "npm install sentinelos", t: "cmd" },
+    { p: "$ ", c: "npm install amolos", t: "cmd" },
     { p: "", c: "added 1 package in 1.2s", t: "out" },
-    { p: "$ ", c: "import { sentinel } from 'sentinelos'", t: "cmd" },
+    { p: "$ ", c: "import { sentinel } from 'amolos'", t: "cmd" },
     { p: "", c: "", t: "out" },
     { p: "", c: "sentinel.config({", t: "code" },
     { p: "", c: "  csp: 'strict',          // ✅ Content-Security Policy", t: "code" },
@@ -218,7 +218,7 @@ function TerminalDemo({ onEnter }: { onEnter: () => void }) {
     { p: "", c: "  xss: 'sanitize',        // ✅ XSS filtering", t: "code" },
     { p: "", c: "})", t: "code" },
     { p: "", c: "", t: "out" },
-    { p: "✓ ", c: "SentinelOS active — 12 agents deployed, edge firewall online", t: "ok" },
+    { p: "✓ ", c: "AmolOS active — 12 agents deployed, edge firewall online", t: "ok" },
   ];
   const [shown, setShown] = useState(0);
   useEffect(() => {
@@ -233,7 +233,7 @@ function TerminalDemo({ onEnter }: { onEnter: () => void }) {
         <span className="h-2.5 w-2.5 rounded-full bg-red-500/80" />
         <span className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
-        <span className="ml-2 font-mono text-[11px] text-muted-foreground">sentinelos — console</span>
+        <span className="ml-2 font-mono text-[11px] text-muted-foreground">amolos — console</span>
         <button
           onClick={onEnter}
           className="ml-auto flex items-center gap-1 rounded bg-white/5 px-2 py-0.5 font-mono text-[10px] text-muted-foreground transition-colors hover:bg-white/10 hover:text-foreground"

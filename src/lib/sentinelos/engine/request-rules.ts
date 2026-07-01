@@ -1,5 +1,5 @@
 // Runtime request inspection — REAL rules applied to incoming HTTP requests.
-// Used by src/middleware.ts to enforce the Security SDK on SentinelOS itself.
+// Used by src/middleware.ts to enforce the Security SDK on AmolOS itself.
 // Every detection here writes a real ThreatEvent row to the DB.
 import { detectSqliInValue } from "./sqli";
 import { detectXssInValue } from "./xss";

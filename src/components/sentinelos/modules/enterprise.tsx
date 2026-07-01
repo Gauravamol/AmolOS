@@ -98,7 +98,7 @@ const RBAC_MATRIX: Record<TeamMember["role"], Record<string, boolean>> = {
 };
 
 /* ---------- SSO providers (reference data; integration NOT implemented) ----------
- * These are the integrations SentinelOS will eventually support. SSO is not yet
+ * These are the integrations AmolOS will eventually support. SSO is not yet
  * wired (no NextAuth provider configured server-side), so every Configure/Connect
  * button is honestly DISABLED with a tooltip rather than firing a fake toast.
  */
@@ -127,7 +127,7 @@ export function Enterprise() {
       <SectionHeader
         kicker="ENTERPRISE // CONTROL PLANE"
         title="Enterprise"
-        description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running SentinelOS across the org."
+        description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running AmolOS across the org."
         icon={Building2}
       />
 
@@ -1037,7 +1037,7 @@ function ComplianceTab() {
       const report = {
         framework: { id: fw.id, name: fw.name, short: fw.short },
         generatedAt: new Date().toISOString(),
-        source: "SentinelOS Compliance Auditor",
+        source: "AmolOS Compliance Auditor",
         overallCompliancePct: compliancePct ?? null,
         status: derivedStatus,
         nextAudit: fw.nextAudit,
@@ -1057,7 +1057,7 @@ function ComplianceTab() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `sentinelos-${fw.id}-report-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `amolos-${fw.id}-report-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);

@@ -7,7 +7,7 @@ import { LogoMark } from "./app-shell";
 import { ShieldCheck } from "lucide-react";
 
 const LINES = [
-  "Initializing SentinelOS kernel v2.4.0 …",
+  "Initializing AmolOS kernel v2.4.0 …",
   "Mounting secure enclave … OK",
   "Loading security agents [5/5] … Aegis, Forge, Sonar, Veritas, Sentinel",
   "Establishing edge firewall … 312 PoPs online",
@@ -15,7 +15,7 @@ const LINES = [
   "Verifying CSP / HSTS / CSRF middleware … OK",
   "Calibrating AI security reviewers … OK",
   "Arming autonomous response … OK",
-  "SentinelOS ready.",
+  "AmolOS ready.",
 ];
 
 /** Parent: always mounted; conditionally mounts the overlay so child state resets per boot. */
@@ -75,7 +75,7 @@ function BootOverlay({ onDone }: { onDone: () => void }) {
             </motion.div>
             <div>
               <p className="font-mono text-lg font-bold tracking-tight">
-                Sentinel<span className="accent-cyan">OS</span>
+                Amol<span className="accent-cyan">OS</span>
               </p>
               <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
                 Booting security console

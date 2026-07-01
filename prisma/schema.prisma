@@ -1,4 +1,4 @@
-// SentinelOS Prisma schema — production security platform
+// AmolOS Prisma schema — production security platform
 generator client {
   provider = "prisma-client-js"
 }

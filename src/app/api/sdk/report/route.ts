@@ -1,4 +1,4 @@
-// REAL SDK ingestion endpoint — accepts threat reports from a sentinelos SDK
+// REAL SDK ingestion endpoint — accepts threat reports from an amolos SDK
 // installed in a protected application. Writes real ThreatEvent rows.
 // Authenticated via a simple bearer API key (validated against ApiKey table).
 import { NextResponse } from "next/server";

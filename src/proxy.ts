@@ -1,5 +1,5 @@
-// SentinelOS runtime protection — REAL middleware.
-// This is the Security SDK enforced on SentinelOS itself. Every incoming request is:
+// AmolOS runtime protection — REAL middleware.
+// This is the Security SDK enforced on AmolOS itself. Every incoming request is:
 //   1. Checked against the IP blocklist
 //   2. Rate-limited (token bucket per IP + route class)
 //   3. Inspected for attack signatures (SQLi/XSS/path-traversal/RCE/scanning/bot/CSRF)
@@ -34,7 +34,7 @@ export async function proxy(req: NextRequest) {
         blocked: true, payload: "blocked IP attempted access", rule: "BLOCKLIST",
         userAgent,
       });
-      return block(req, "blocked by SentinelOS IP blocklist");
+      return block(req, "blocked by AmolOS IP blocklist");
     }
   } catch {
     // DB unavailable — fail open for availability, but still inspect below
@@ -96,7 +96,7 @@ export async function proxy(req: NextRequest) {
   // If any critical/high threat was blocked, deny the request
   const shouldBlock = threats.some((t) => t.blocked && (t.severity === "critical" || t.severity === "high"));
   if (shouldBlock) {
-    return block(req, "request blocked by SentinelOS: malicious payload detected");
+    return block(req, "request blocked by AmolOS: malicious payload detected");
   }
 
   // 4. Proceed with security headers

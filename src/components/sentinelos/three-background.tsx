@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import * as THREE from "three";
 
 /**
- * SentinelOS cyber particle network background.
+ * AmolOS cyber particle network background.
  * Lightweight: a few hundred points connected by lines, pointer-reactive.
  * Rendered on a fixed full-screen canvas behind all content.
  */

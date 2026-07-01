@@ -68,7 +68,7 @@ export async function POST(req: Request) {
       const zai = await ZAI.create();
       const findingDigest = engineResult.findings.slice(0, 8).map((f, i) => `${i + 1}. [${f.severity}] ${f.rule} (line ${f.line}): ${f.message}`).join("\n");
       const systemPrompt =
-        "You are SentinelOS, an elite application security reviewer. The deterministic engine has already found these issues. For each, provide a concise one-sentence remediation. Keep total under 120 words. Do NOT invent new findings — only comment on the listed ones. If there are zero findings, say so briefly.";
+        "You are AmolOS, an elite application security reviewer. The deterministic engine has already found these issues. For each, provide a concise one-sentence remediation. Keep total under 120 words. Do NOT invent new findings — only comment on the listed ones. If there are zero findings, say so briefly.";
       const userMsg = `Language: ${language}\nRisk score: ${engineResult.riskScore}/100\nFindings:\n${findingDigest || "(none)"}`;
       const completion = await zai.chat.completions.create({
         messages: [

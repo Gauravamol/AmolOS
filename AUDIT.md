@@ -1,14 +1,14 @@
-# SentinelOS — Architecture Audit & Migration Roadmap
+# AmolOS — Architecture Audit & Migration Roadmap
 
 **Audit date:** 2025-07-01
-**Auditor:** SentinelOS Engineering
+**Auditor:** AmolOS Engineering
 **Scope:** Full codebase audit to transition from a visual prototype to a production-grade application security platform.
 
 ---
 
 ## Executive Summary
 
-SentinelOS is currently a **high-fidelity visual prototype**, not a security platform. The design system, Three.js background, glassmorphism UI, and 8 module screens are production-quality front-end engineering. But beneath the surface, **approximately 95% of the data the user sees is fabricated**:
+AmolOS is currently a **high-fidelity visual prototype**, not a security platform. The design system, Three.js background, glassmorphism UI, and 8 module screens are production-quality front-end engineering. But beneath the surface, **approximately 95% of the data the user sees is fabricated**:
 
 - **0 of 10 API routes** read from or write to the database.
 - **0 of 8 modules** that have a backing API actually call it (4 modules have APIs they ignore; 4 have no API at all).
@@ -244,8 +244,8 @@ The migration is ordered by **leverage** (what unblocks the most reality downstr
 - Run `db:push`. Write `prisma/seed.ts` to seed **only legitimate reference data** (agent persona metadata, compliance framework definitions, SDK feature catalog) — never fake findings/threats/metrics.
 - Create `src/lib/sentinelos/repo.ts` — typed repository functions over Prisma (`getThreats`, `logThreat`, `getVulns`, `createScan`, `logAudit`, etc.). All routes import from here; no route calls Prisma directly.
 
-**2.2 Real runtime protection — SentinelOS protects itself**
-- Create `src/middleware.ts` implementing the actual Security SDK rules against **incoming requests to SentinelOS itself**: SQLi/XSS/path-traversal pattern detection on query params + body, rate limiting (in-memory token bucket per IP), bot heuristics (missing/known-bad UA), security headers (CSP/HSTS/X-Frame/etc.).
+**2.2 Real runtime protection — AmolOS protects itself**
+- Create `src/middleware.ts` implementing the actual Security SDK rules against **incoming requests to AmolOS itself**: SQLi/XSS/path-traversal pattern detection on query params + body, rate limiting (in-memory token bucket per IP), bot heuristics (missing/known-bad UA), security headers (CSP/HSTS/X-Frame/etc.).
 - Every blocked/detected request writes a real `ThreatEvent` row to the DB via the repo.
 - This is the keystone: it makes the threat feed, the map, the dashboard counters, and the audit log **real by construction** — they reflect actual attacks against the platform.
 
@@ -257,7 +257,7 @@ The migration is ordered by **leverage** (what unblocks the most reality downstr
 - This engine is **the single source of truth**. The AI reviewer uses it as its deterministic baseline; the LLM becomes an *enhancement layer* (explains + suggests fixes), not the detector.
 
 **2.4 SDK ingestion API**
-- `POST /api/sdk/report` — authenticated via API key, accepts `{ type, sourceIp, target, payload, blocked }` from a real `sentinelos` SDK installed in a protected app. Validates, writes `ThreatEvent`, updates aggregates.
+- `POST /api/sdk/report` — authenticated via API key, accepts `{ type, sourceIp, target, payload, blocked }` from a real `amolos` SDK installed in a protected app. Validates, writes `ThreatEvent`, updates aggregates.
 - `POST /api/sdk/event` — generic event ingestion.
 - Document the contract in `DESIGN.md`.
 
@@ -288,7 +288,7 @@ The migration is ordered by **leverage** (what unblocks the most reality downstr
 - "Revoke" → write an `AuditLog` row (`action: 'rotate-secret'`) + mark `rotated: true` in DB. Not a real cloud rotation yet, but a real persisted state change (honest).
 
 **3.5 AI Penetration Testing**
-- Replace the seeded `PENTEST_VECTORS` outcomes with a **real self-scan**: the pentest engine sends the actual attack payloads (from a real payload library) against SentinelOS's own API routes (which are now really protected by middleware) and records the **actual** pass/block/fail result. This is real — the platform attacks itself.
+- Replace the seeded `PENTEST_VECTORS` outcomes with a **real self-scan**: the pentest engine sends the actual attack payloads (from a real payload library) against AmolOS's own API routes (which are now really protected by middleware) and records the **actual** pass/block/fail result. This is real — the platform attacks itself.
 - `POST /api/pentest/run` returns the real vector results + an LLM-generated executive summary (LLM as prose layer only, over real data).
 - Persist `db.scan.create({ type: 'pentest' })`.
 

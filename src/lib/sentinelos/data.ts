@@ -1,4 +1,4 @@
-// SentinelOS reference data — REAL static reference data only.
+// AmolOS reference data — REAL static reference data only.
 // No fabricated findings, threats, metrics, tenants, team members, or audit logs.
 // Those all come from the database (populated by real runtime activity + scans).
 

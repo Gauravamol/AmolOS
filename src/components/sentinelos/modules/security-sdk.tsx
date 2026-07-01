@@ -123,10 +123,10 @@ export function SecuritySdk() {
 
   const copyInstall = async () => {
     try {
-      await navigator.clipboard.writeText("npm install sentinelos");
+      await navigator.clipboard.writeText("npm install amolos");
     } catch { /* clipboard blocked — still toast */ }
     setCopiedInstall(true);
-    toast.success("Install command copied", { description: "npm install sentinelos" });
+    toast.success("Install command copied", { description: "npm install amolos" });
     setTimeout(() => setCopiedInstall(false), 1800);
   };
 
@@ -171,7 +171,7 @@ export function SecuritySdk() {
           <span className="h-2.5 w-2.5 rounded-full bg-red-500/80" />
           <span className="h-2.5 w-2.5 rounded-full bg-amber-500/80" />
           <span className="h-2.5 w-2.5 rounded-full bg-emerald-500/80" />
-          <span className="ml-2 font-mono text-[11px] text-muted-foreground">bash — install sentinelos</span>
+          <span className="ml-2 font-mono text-[11px] text-muted-foreground">bash — install amolos</span>
           <span className="ml-auto flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 font-mono text-[10px] ring-1 ring-emerald-500/30 accent-emerald">
             <Package className="h-3 w-3" /> v{SDK_VERSION}
           </span>
@@ -181,7 +181,7 @@ export function SecuritySdk() {
             <Terminal className="h-5 w-5 accent-cyan" />
             <code className="font-mono text-base sm:text-lg">
               <span className="accent-cyan">$</span>{" "}
-              <span className="text-foreground">npm install sentinelos</span>
+              <span className="text-foreground">npm install amolos</span>
               <span className="cursor-blink" />
             </code>
           </div>

@@ -302,7 +302,7 @@ export function AiReviewer() {
         kicker="AI // SECURITY REVIEW"
         title="AI Security Reviewer"
         icon={ScanSearch}
-        description="Paste any source file and SentinelOS performs an AI-driven security review — detecting SQLi, XSS, SSRF, CSRF, RCE, secret leaks, and insecure deps with explanations, risk scoring, and one-click auto-fix PRs."
+        description="Paste any source file and AmolOS performs an AI-driven security review — detecting SQLi, XSS, SSRF, CSRF, RCE, secret leaks, and insecure deps with explanations, risk scoring, and one-click auto-fix PRs."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Select value={language} onValueChange={handleLanguageChange}>
@@ -402,7 +402,7 @@ export function AiReviewer() {
 
           <p className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
             <ShieldCheck className="h-3 w-3 accent-emerald" />
-            Code is sent only to the SentinelOS analysis engine and never stored.
+            Code is sent only to the AmolOS analysis engine and never stored.
           </p>
         </GlassCard>
 
@@ -574,7 +574,7 @@ function LoadingState({ scanStep }: { scanStep: number }) {
         <div className="relative space-y-1.5 font-mono text-[12px] leading-relaxed">
           <div className="flex items-center gap-2 text-muted-foreground">
             <Terminal className="h-3.5 w-3.5 accent-cyan" />
-            <span className="accent-emerald">sentinelos@review</span>
+            <span className="accent-emerald">amolos@review</span>
             <span>:</span>
             <span className="accent-cyan">~</span>
             <span>$</span>

@@ -16,8 +16,8 @@ export async function GET() {
     return NextResponse.json({
       ok: true,
       version: SDK_VERSION,
-      package: "sentinelos",
-      install: "npm install sentinelos",
+      package: "amolos",
+      install: "npm install amolos",
       features: SDK_FEATURES,
       config,
     });

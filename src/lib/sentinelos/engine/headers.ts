@@ -100,7 +100,7 @@ export function evaluateHeaders(headers: Record<string, string>): HeaderReport {
   };
 }
 
-/** The headers SentinelOS itself sets on every response (the real enforcement). */
+/** The headers AmolOS itself sets on every response (the real enforcement). */
 export const SENTINELOS_HEADERS: Record<string, string> = {
   "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
   "strict-transport-security": "max-age=63072000; includeSubDomains; preload",

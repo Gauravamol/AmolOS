@@ -1,4 +1,4 @@
-// SentinelOS repository layer — typed functions over Prisma.
+// AmolOS repository layer — typed functions over Prisma.
 // All routes/services import from here; no route calls Prisma directly.
 import { db } from "@/lib/db";
 import type { ThreatEvent } from "@/lib/sentinelos/types";

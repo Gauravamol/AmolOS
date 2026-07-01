@@ -714,7 +714,7 @@ function AttackFeed({
             </p>
             <p className="max-w-xs font-mono text-[10px] text-muted-foreground">
               {threats.length === 0
-                ? "SentinelOS is actively protecting this application — attacks against your endpoints will appear here in real time."
+                ? "AmolOS is actively protecting this application — attacks against your endpoints will appear here in real time."
                 : "Try widening the time window above to see older events."}
             </p>
           </div>
@@ -1073,7 +1073,7 @@ function IpIntelPanel() {
           <Search className="h-7 w-7 text-muted-foreground" aria-hidden />
           <p className="font-mono text-xs text-foreground/90">Enter an IP above to query its real attack history.</p>
           <p className="max-w-sm font-mono text-[10px] text-muted-foreground">
-            SentinelOS will report the actual count, type, and timestamps of threats this IP has generated against your endpoints — no external reputation API, no fabricated scores.
+            AmolOS will report the actual count, type, and timestamps of threats this IP has generated against your endpoints — no external reputation API, no fabricated scores.
           </p>
         </div>
       )}
@@ -1377,7 +1377,7 @@ export function ThreatIntel() {
       <SectionHeader
         kicker="THREAT // INTELLIGENCE"
         title="Threat Intelligence Engine"
-        description="Live attack telemetry streaming from the SentinelOS runtime proxy. Every event below is a real request intercepted against this application — no fabricated signals."
+        description="Live attack telemetry streaming from the AmolOS runtime proxy. Every event below is a real request intercepted against this application — no fabricated signals."
         icon={Globe2}
         action={
           <div className="flex items-center gap-2">

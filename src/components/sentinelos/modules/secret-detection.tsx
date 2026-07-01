@@ -202,7 +202,7 @@ export function SecretDetection() {
 
       if (count === 0) {
         toast.success("Scan complete — no secrets detected", {
-          description: "The SentinelOS regex engine found no credential patterns in the pasted code.",
+          description: "The AmolOS regex engine found no credential patterns in the pasted code.",
         });
       } else {
         const critical = Array.isArray(data?.findings)
@@ -235,7 +235,7 @@ export function SecretDetection() {
         kicker="SECRETS // DETECTION"
         title="Secret Detection System"
         icon={KeyRound}
-        description="Paste code or configuration files and the SentinelOS regex engine scans for leaked API keys, tokens, cloud credentials and private keys. Findings are persisted and can be marked as rotated in your vault."
+        description="Paste code or configuration files and the AmolOS regex engine scans for leaked API keys, tokens, cloud credentials and private keys. Findings are persisted and can be marked as rotated in your vault."
         action={
           <Button
             onClick={runScan}

@@ -71,7 +71,7 @@ export async function POST(req: Request) {
       rotated: false,
     }));
 
-    return NextResponse.json({ findings, total: findings.length, note: findings.length === 0 ? "No secrets detected by the SentinelOS regex engine." : undefined });
+    return NextResponse.json({ findings, total: findings.length, note: findings.length === 0 ? "No secrets detected by the AmolOS regex engine." : undefined });
   } catch (e) {
     return NextResponse.json({ error: "scan failed", detail: String(e) }, { status: 500 });
   }

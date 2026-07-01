@@ -1,4 +1,4 @@
-// SentinelOS Security Rules Engine — the deterministic core.
+// AmolOS Security Rules Engine — the deterministic core.
 //
 // Every detector here is REAL: regex/AST-lite rules that genuinely identify
 // the vulnerability class they claim to. This engine is the single source of
@@ -126,7 +126,7 @@ export function computeRiskScore(findings: Finding[]): number {
 
 function buildSummary(findings: Finding[], language: string, risk: number): string {
   if (findings.length === 0) {
-    return `No vulnerabilities detected by the SentinelOS static analysis engine across ${countLines(language)} rules for ${language}. Continued monitoring recommended.`;
+    return `No vulnerabilities detected by the AmolOS static analysis engine across ${countLines(language)} rules for ${language}. Continued monitoring recommended.`;
   }
   const bySev: Record<string, number> = {};
   for (const f of findings) bySev[f.severity] = (bySev[f.severity] || 0) + 1;

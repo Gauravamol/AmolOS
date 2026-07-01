@@ -38,7 +38,7 @@ export async function GET() {
       select: { lat: true, lng: true, type: true, severity: true, country: true, countryCode: true },
     });
 
-    // target = the SentinelOS console itself (a fixed point near the user)
+    // target = the AmolOS console itself (a fixed point near the user)
     const TARGET = { lat: 39.0438, lng: -77.4874 }; // Ashburn, VA (typical cloud)
     const arcs = recent
       .filter((r) => r.lat !== null && r.lng !== null)

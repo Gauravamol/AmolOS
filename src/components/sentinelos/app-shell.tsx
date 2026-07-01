@@ -93,7 +93,7 @@ function SidebarContent({ active, onSelect }: { active: ModuleId; onSelect: (m: 
       <div className="flex items-center gap-3 px-5 py-5 border-b border-white/5">
         <LogoMark />
         <div className="leading-tight">
-          <p className="font-mono text-sm font-bold tracking-tight">Sentinel<span className="accent-cyan">OS</span></p>
+          <p className="font-mono text-sm font-bold tracking-tight">Amol<span className="accent-cyan">OS</span></p>
           <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">AppSec OS</p>
         </div>
       </div>
@@ -276,7 +276,7 @@ function Footer() {
       <div className="flex flex-col items-center justify-between gap-3 px-4 py-4 sm:flex-row sm:px-6">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <LogoMark small />
-          <span className="font-mono">SentinelOS</span>
+          <span className="font-mono">AmolOS</span>
           <span className="text-muted-foreground/50">·</span>
           <span>The Operating System for Application Security</span>
         </div>

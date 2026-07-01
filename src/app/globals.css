@@ -43,7 +43,7 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
-/* ===== SentinelOS Cyberpunk Theme (forced dark) ===== */
+/* ===== AmolOS Cyberpunk Theme (forced dark) ===== */
 :root {
   --radius: 0.75rem;
 
@@ -92,7 +92,7 @@
   --sidebar-border: oklch(1 0 0 / 8%);
   --sidebar-ring: oklch(0.82 0.16 195);
 
-  /* Sentinel accent ramp */
+  /* Amol accent ramp */
   --cy-cyan: #22e3ff;
   --cy-magenta: #c026ff;
   --cy-emerald: #00ffa3;

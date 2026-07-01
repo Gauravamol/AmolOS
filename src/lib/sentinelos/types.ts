@@ -1,4 +1,4 @@
-// SentinelOS shared types — the contract used across all modules & APIs
+// AmolOS shared types — the contract used across all modules & APIs
 
 export type ModuleId =
   | "overview"

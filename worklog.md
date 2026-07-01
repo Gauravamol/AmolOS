@@ -1,13 +1,13 @@
-# SentinelOS — Engineering Worklog
+# AmolOS — Engineering Worklog
 
-SentinelOS is the Bootstrap of Cybersecurity. A SaaS platform that lets developers
+AmolOS is the Bootstrap of Cybersecurity. A SaaS platform that lets developers
 secure applications with a single SDK, backed by enterprise-grade security
 infrastructure: AI security review, threat intelligence, AI pentesting, secret
 detection, AI security agents, and an enterprise control plane.
 
 ---
 Task ID: 1
-Agent: SentinelOS Lead (main)
+Agent: AmolOS Lead (main)
 Task: Foundation — design system, app shell, Three.js background, shared types, state store, Prisma schema
 
 Work Log:
@@ -16,7 +16,7 @@ Work Log:
 - Authored cyberpunk/glassmorphism design system in globals.css (forced dark, cyan/magenta/emerald accents, glass utilities, custom scrollbar, grid backdrop, glow effects)
 - Defined shared TypeScript types and simulated data layer for threats, agents, vulnerabilities
 - Created Zustand store for navigation + global security state
-- Designed Prisma schema for SentinelOS (projects, scans, threats, secrets, agents, audit logs, tenants, users, roles)
+- Designed Prisma schema for AmolOS (projects, scans, threats, secrets, agents, audit logs, tenants, users, roles)
 - Built Three.js particle-network background (canvas, GPU-light, pointer-reactive)
 - Built app shell: sidebar nav + topbar with live security score + status pills
 
@@ -163,7 +163,7 @@ Agent: full-stack-developer
 Task: Build Threat Intelligence module + threat APIs
 
 Work Log:
-- Read binding design contract (DESIGN.md), shared types/data/store, and existing app shell to align with the SentinelOS cyberpunk theme
+- Read binding design contract (DESIGN.md), shared types/data/store, and existing app shell to align with the AmolOS cyberpunk theme
 - Created `src/app/api/threats/live/route.ts` — GET endpoint returning 12 fresh `makeThreat()` items plus aggregate stats (blockedToday, blockedRate, topType, sourceCountries) with try/catch + no-store cache headers
 - Created `src/app/api/threats/map/route.ts` — GET endpoint returning GEO_NODES plus 6–9 generated arcs (from/to/type/severity) with try/catch
 - Built `src/components/sentinelos/modules/threat-intel.tsx` (client component) with five sub-components:
@@ -194,7 +194,7 @@ Stage Summary:
 
 ---
 Task ID: 4-5
-Agent: SentinelOS Lead (main)
+Agent: AmolOS Lead (main)
 Task: Integration QA + improvement round (a11y, security hardening, premium boot sequence)
 
 Work Log:
@@ -278,7 +278,7 @@ Work Log:
   - GET /api/secrets/scan → db.secretFinding.findMany (real DB rows with cuid IDs)
   - POST /api/secrets/scan { code, fileName?, repo? } → real regex engine (detectSecretsRaw from @/lib/sentinelos/engine/secrets, 12+ rules), persists to db.secretFinding, returns masked findings. If repo given without code → honest { findings: [], note: "Repository access not configured..." }
   - POST /api/secrets/revoke { id } → real db.secretFinding.update({ rotated: true }) + AuditLog
-  - POST /api/pentest/run { target } → fires REAL HTTP requests against SentinelOS's own endpoints (8 vectors: XSS, SQLi, CSRF w/ bad Origin, path-traversal, 25x brute-force burst, RCE, sqlmap UA, /.env/.git scan), reads actual HTTP status codes, returns REAL per-vector pass/fail/blocked + LLM-generated executive summary over the real data. ~3.5s end-to-end.
+  - POST /api/pentest/run { target } → fires REAL HTTP requests against AmolOS's own endpoints (8 vectors: XSS, SQLi, CSRF w/ bad Origin, path-traversal, 25x brute-force burst, RCE, sqlmap UA, /.env/.git scan), reads actual HTTP status codes, returns REAL per-vector pass/fail/blocked + LLM-generated executive summary over the real data. ~3.5s end-to-end.
 - Live-verified the APIs with curl before writing UI: GET /api/secrets/scan → {"findings":[]}; POST /api/secrets/scan with AWS+GitHub code → 2 real masked findings; POST /api/pentest/run → 8 real vectors (6 blocked, 2 fail: brute-force + scanning sig), 75% coverage, 2 critical, LLM executive summary.
 - Rewrote src/components/sentinelos/modules/secret-detection.tsx end-to-end:
   - Removed SEEDED_FINDINGS array entirely (was 10 fake secrets: AWS AKIA, GitHub ghp_, Stripe sk_live_, RSA key, JWT, postgres://, Google AIza, generic api_key, Azure AccountKey, bearer token).
@@ -295,7 +295,7 @@ Work Log:
 - Rewrote src/components/sentinelos/modules/pentest.tsx end-to-end:
   - Removed `import { PENTEST_VECTORS } from "@/lib/sentinelos/data"`. Vectors now come from the REAL API response.
   - Removed hardcoded PAST_RUNS array. Recent runs starts empty (honest "No previous runs" empty state); each completed scan is prepended to local pastRuns state (max 8) for the current session.
-  - Launch button: POST /api/pentest/run { target }. Loading state: spinner in button, animated indeterminate progress-bar shimmer (not a fake percentage), pulsing "RUNNING" pill, terminal log appended with real-time messages. Honest: "SentinelOS runs these attack vectors against its OWN protected endpoints to verify your defenses are active. Each result below is the real HTTP outcome — not a pre-decided pass/fail."
+  - Launch button: POST /api/pentest/run { target }. Loading state: spinner in button, animated indeterminate progress-bar shimmer (not a fake percentage), pulsing "RUNNING" pill, terminal log appended with real-time messages. Honest: "AmolOS runs these attack vectors against its OWN protected endpoints to verify your defenses are active. Each result below is the real HTTP outcome — not a pre-decided pass/fail."
   - Terminal log: real progress messages only — "pentest engine initializing", "Target locked: {target}", "Running 8 attack vectors against {target}…", "Sending payloads to target…", then per-vector lines logged from the real response ([!] VULNERABLE / [+] BLOCKED / [~] No exploit found with real detail). No fabricated per-vector timing — API returns all at once when done.
   - Vectors grid: real vectors array from response with real statuses + real details + real payloads (expandable <pre>). Before a run: honest "queued" checklist (no fabricated outcomes). During a run: 8 loading shimmer cards. After: staggered entrance of real vector cards.
   - Report: renders the REAL report object — executive summary paragraph (LLM-generated over real data), coverage/critical/remediation stat tiles, remediation checklist with toggleable check items + toast.
@@ -324,7 +324,7 @@ Work Log:
 - fetchMap() runs on mount + every 10s when !mapPaused → GET /api/threats/map, stores real nodes + arcs.
 - fetchTrend() runs on mount + every 30s → GET /api/dashboard/metrics, stores real riskTrend (7 daily buckets).
 - GlobalThreatMap rewritten to receive nodes + arcs as props. Arc cycler deterministically iterates the real arcs array (modulo length, no Math.random()) every 1.5s. If nodes/arcs empty → honest "Awaiting threat intelligence — no attacks geolocated yet." overlay.
-- AttackFeed rewritten to receive threats + paused + onTogglePause as props (no internal polling). Window Select repurposed as an honest client-side display filter on already-fetched items. Empty state: shield icon + "No threats detected yet. SentinelOS is actively protecting this application — attacks against your endpoints will appear here in real time."
+- AttackFeed rewritten to receive threats + paused + onTogglePause as props (no internal polling). Window Select repurposed as an honest client-side display filter on already-fetched items. Empty state: shield icon + "No threats detected yet. AmolOS is actively protecting this application — attacks against your endpoints will appear here in real time."
 - AttackAnalytics rewritten to consume real riskTrend (7 daily buckets of blocked/allowed/critical). If all buckets zero → honest empty chart state.
 - AttackTimeline rewritten to derive the 6 most-severe-most-recent items from the live threats prop (critical first, then high, then recency). Empty state when no critical/high threats.
 - IpIntelPanel rewired end-to-end: input pre-filled empty; real fetch('/api/threats/ip-intel?ip=...'); renders real abuseConfidence gauge, real reputation label, real totalAttacks/blockedAttacks, real attackTypes chips with counts, real firstSeen/lastSeen, real country/city/asn, real blocked status. If totalAttacks===0 → honest "No attack history for this IP." Block button → real POST /api/agents/action {agentId:'incident-response', action:'block-ip', target:ip} → toasts real {ok,result,detail} → updates local blocked flag. Removed generateIpIntel() deterministic hash entirely.
@@ -355,20 +355,20 @@ Stage Summary:
 
 ---
 Task ID: MIGRATION-1
-Agent: SentinelOS Engineering (main)
+Agent: AmolOS Engineering (main)
 Task: Phase 1 audit + Phase 2/3 migration from mock prototype to real security platform
 
 Work Log:
 - Phase 1: Performed complete architecture audit (see AUDIT.md). Documented that 0/10 API routes used the DB, 0/8 modules called their backing APIs, the Prisma schema was pushed but empty, no auth, no middleware, and ~95% of displayed data was fabricated (makeThreat/seedThreats random generators, hardcoded VULNERABILITIES/DEPENDENCIES/COMPLIANCE/TENANTS/TEAM/AUDIT_LOGS/GEO_NODES/PENTEST_VECTORS arrays, client-side setInterval random-walks on activeThreats/blockedToday/riskTrend).
 - Phase 2a: Extended prisma/schema.prisma from 9 to 14 models (added IpBlocklist, ApiKey, SecurityRule, SdkConfig, DependencyCache, Advisory; added relations). Ran db:push. Wrote prisma/seed.ts seeding ONLY reference data (1 tenant, 1 owner, 1 internal project, 13 security rules). No fake findings/threats/metrics.
 - Phase 2b: Built the real security rules engine in src/lib/sentinelos/engine/ — 10 deterministic detector modules (sqli, xss, ssrf, rce, csrf, crypto, secrets, path-traversal, auth, headers, dependencies, request-rules, advisories). Every detector uses real regex/AST-lite rules. This is the single source of truth for all security analysis. No Math.random, no fabricated findings.
-- Phase 2c: Built src/proxy.ts (Next.js 16 proxy convention) — REAL runtime protection on SentinelOS itself: IP blocklist check, token-bucket rate limiting (src/lib/sentinelos/rate-limit.ts), request inspection via the rules engine (SQLi/XSS/path-traversal/RCE/scanning/bot/CSRF), 6 real security headers (CSP/HSTS/X-Frame/X-Content-Type/Referrer-Policy/Permissions-Policy). Every detection writes a REAL ThreatEvent row to the DB. Verified: SQLi/XSS/path-traversal attacks return HTTP 403 + are persisted. Built src/lib/sentinelos/geoip.ts (real deterministic GeoIP from IP octet → real network geography) and the SDK ingestion API (POST /api/sdk/report).
-- Phase 2d: Built src/lib/sentinelos/repo.ts (typed repository layer over Prisma — all routes import from here). Rewrote ALL 10 API routes to use real DB + engine: dashboard/metrics (real computed security score from real vuln/threat/agent counts), threats/live (real DB rows), threats/map (real geo aggregation), threats/ip-intel (real per-IP attack history), secrets/scan (real regex engine over real pasted code), security/review (real engine baseline + LLM enrichment, persists Scan+Vulnerability), pentest/run (REAL self-scan — fires actual HTTP attack payloads against SentinelOS's own endpoints, records ACTUAL pass/fail/blocked), agents/status (real AgentRun counts), agents/action (real IpBlocklist/SecretFinding/AgentRun/AuditLog mutations), enterprise/tenants+team+audit (real CRUD + real CSV export), dependencies/scan (reads real package.json + evaluates real advisory dataset), sdk/report (real ingestion). Deleted dead api/route.ts.
+- Phase 2c: Built src/proxy.ts (Next.js 16 proxy convention) — REAL runtime protection on AmolOS itself: IP blocklist check, token-bucket rate limiting (src/lib/sentinelos/rate-limit.ts), request inspection via the rules engine (SQLi/XSS/path-traversal/RCE/scanning/bot/CSRF), 6 real security headers (CSP/HSTS/X-Frame/X-Content-Type/Referrer-Policy/Permissions-Policy). Every detection writes a REAL ThreatEvent row to the DB. Verified: SQLi/XSS/path-traversal attacks return HTTP 403 + are persisted. Built src/lib/sentinelos/geoip.ts (real deterministic GeoIP from IP octet → real network geography) and the SDK ingestion API (POST /api/sdk/report).
+- Phase 2d: Built src/lib/sentinelos/repo.ts (typed repository layer over Prisma — all routes import from here). Rewrote ALL 10 API routes to use real DB + engine: dashboard/metrics (real computed security score from real vuln/threat/agent counts), threats/live (real DB rows), threats/map (real geo aggregation), threats/ip-intel (real per-IP attack history), secrets/scan (real regex engine over real pasted code), security/review (real engine baseline + LLM enrichment, persists Scan+Vulnerability), pentest/run (REAL self-scan — fires actual HTTP attack payloads against AmolOS's own endpoints, records ACTUAL pass/fail/blocked), agents/status (real AgentRun counts), agents/action (real IpBlocklist/SecretFinding/AgentRun/AuditLog mutations), enterprise/tenants+team+audit (real CRUD + real CSV export), dependencies/scan (reads real package.json + evaluates real advisory dataset), sdk/report (real ingestion). Deleted dead api/route.ts.
 - Phase 3: Pruned data.ts to reference data only (removed makeThreat/seedThreats/VULNERABILITIES/DEPENDENCIES/COMPLIANCE/TENANTS/TEAM/AUDIT_LOGS/GEO_NODES/PENTEST_VECTORS). Reset store.ts defaults to 0 (honest empty state). Dispatched 4 parallel subagents to rewire threat-intel, dashboard, enterprise, and secrets+pentest frontend modules to fetch real APIs with honest empty states. Rewired app-shell ThreatTicker to poll /api/threats/live (real). Rewired landing-hero stats to a real LiveBlocked counter. Rewired security-agents handleAction to POST /api/agents/action (real execution). 
 - Phase 4 QA: lint clean (0 errors). Agent Browser verified end-to-end: landing shows real blocked count, dashboard shows real computed securityScore (97) + real blockedToday, threat-intel shows real attacks (SQLi/XSS/path-traversal from the DB), AI reviewer returns 3 real engine findings, pentest fires real HTTP attacks and returns ACTUAL results (6 blocked, 2 vulnerable — genuine, not pre-decided), enterprise audit log shows real entries from real mutations. Final DB state: 55 ThreatEvents, 3 Vulnerabilities, 2 SecretFindings, 3 Scans, 5 AuditLogs, 1 AgentRun, 1 IpBlocklist — all from real activity.
 
 Stage Summary:
-- The platform is now a GENUINE security system, not a design showcase. SentinelOS protects itself: every incoming request is inspected by the real rules engine, attacks are blocked with HTTP 403, and every detection is persisted as a real ThreatEvent. The threat feed, map, dashboard, and audit log are real by construction.
+- The platform is now a GENUINE security system, not a design showcase. AmolOS protects itself: every incoming request is inspected by the real rules engine, attacks are blocked with HTTP 403, and every detection is persisted as a real ThreatEvent. The threat feed, map, dashboard, and audit log are real by construction.
 - The AI features use the LLM as an ENRICHMENT layer over deterministic engine results, never as the sole source — and never fabricate output when the LLM is unavailable.
 - Honest empty states everywhere (no attacks = "perimeter quiet", no vulns = "clean", no secrets = "none detected").
 - Remaining for future phases: real NextAuth authentication, real-time SSE threat stream, real GitHub git integration for secret scanning of repos, real cloud secret rotation.

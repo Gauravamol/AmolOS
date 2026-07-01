@@ -1,4 +1,4 @@
-# SentinelOS — Design Contract (READ BEFORE BUILDING MODULES)
+# AmolOS — Design Contract (READ BEFORE BUILDING MODULES)
 
 All module components live in `src/components/sentinelos/modules/` and are rendered
 inside the app shell. Follow these rules so the product feels cohesive.
