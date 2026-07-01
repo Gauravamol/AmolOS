@@ -1,0 +1,635 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+     4→import { motion, AnimatePresence } from "framer-motion";
+     5→import {
+     6→  KeyRound, Cloud, Github, Gitlab, CreditCard, Database, FileLock2,
+     7→  Fingerprint, Key, Search, Eye, EyeOff, ShieldCheck, ShieldX,
+     8→  RefreshCw, ExternalLink, AlertTriangle, CheckCircle2,
+     9→  Lock, BellRing, GitPullRequest, Upload, Ban, ScanLine,
+    10→} from "lucide-react";
+    11→import { Button } from "@/components/ui/button";
+    12→import { Input } from "@/components/ui/input";
+    13→import { Switch } from "@/components/ui/switch";
+    14→import { Label } from "@/components/ui/label";
+    15→import { toast } from "sonner";
+    16→import {
+    17→  GlassCard, SectionHeader, StatTile, SeverityBadge, Pill,
+    18→} from "@/components/sentinelos/shared";
+    19→import type { SecretFinding, Severity } from "@/lib/sentinelos/types";
+    20→import { cn } from "@/lib/utils";
+    21→
+    22→/* ----------------------- helpers ----------------------- */
+    23→
+    24→type SecretType = SecretFinding["type"];
+    25→
+    26→const TYPE_META: Record<
+    27→  SecretType,
+    28→  { label: string; icon: React.ComponentType<{ className?: string }>; provider: string }
+    29→> = {
+    30→  aws: { label: "AWS Access Key", icon: Cloud, provider: "AWS" },
+    31→  gcp: { label: "Google API Key", icon: Cloud, provider: "Google Cloud" },
+    32→  azure: { label: "Azure Storage Key", icon: Cloud, provider: "Azure" },
+    33→  github: { label: "GitHub PAT", icon: Github, provider: "GitHub" },
+    34→  stripe: { label: "Stripe Secret", icon: CreditCard, provider: "Stripe" },
+    35→  "private-key": { label: "RSA Private Key", icon: FileLock2, provider: "OpenSSL" },
+    36→  jwt: { label: "JWT Token", icon: Fingerprint, provider: "Auth" },
+    37→  "database-url": { label: "Database URL", icon: Database, provider: "Postgres" },
+    38→  "api-key": { label: "Generic API Key", icon: Key, provider: "Internal" },
+    39→  token: { label: "Bearer Token", icon: KeyRound, provider: "Internal" },
+    40→};
+    41→
+    42→function maskValue(value: string, type: SecretType): string {
+    43→  if (type === "private-key") {
+    44→    const lines = value.split("\n");
+    45→    return `${lines[0] ?? ""}\n${"•".repeat(40)}\n${lines[lines.length - 1] ?? ""}`;
+    46→  }
+    47→  if (type === "database-url") {
+    48→    // mask the credentials portion only
+    49→    return value.replace(/(:\/\/[^:]+:)[^@]+(@)/, "$1••••••••$2");
+    50→  }
+    51→  if (type === "jwt") {
+    52→    if (value.length <= 24) return "•".repeat(value.length);
+    53→    return `${value.slice(0, 12)}${"•".repeat(20)}${value.slice(-8)}`;
+    54→  }
+    55→  if (value.length <= 12) return "•".repeat(value.length);
+    56→  return `${value.slice(0, 4)}${"•".repeat(Math.min(value.length - 8, 28))}${value.slice(-4)}`;
+    57→}
+    58→
+    59→/* realistic seeded findings — these represent secrets already discovered */
+    60→const SEEDED_FINDINGS: SecretFinding[] = [
+    61→  {
+    62→    id: "sec-1", type: "aws", value: "AKIAIOSFODNN7EXAMPLE",
+    63→    file: "config/production.env", line: 14, severity: "critical", provider: "AWS", rotated: false,
+    64→  },
+    65→  {
+    66→    id: "sec-2", type: "github", value: "ghp_4f8d2a9c1e7b6d5a3f2c1b9a8d7e6f5c4b3a",
+    67→    file: ".scripts/deploy.sh", line: 8, severity: "critical", provider: "GitHub", rotated: false,
+    68→  },
+    69→  {
+    70→    id: "sec-3", type: "stripe", value: "sk_live_51Hqk2fF8d2a9c1e7b6d5a3f2c1b9a8d7e",
+    71→    file: "src/lib/payments.ts", line: 42, severity: "critical", provider: "Stripe", rotated: false,
+    72→  },
+    73→  {
+    74→    id: "sec-4", type: "private-key", value: "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAz9xK2vP7...truncated...\n-----END RSA PRIVATE KEY-----",
+    75→    file: "secrets/id_rsa", line: 1, severity: "critical", provider: "OpenSSL", rotated: true,
+    76→  },
+    77→  {
+    78→    id: "sec-5", type: "jwt", value: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwibmFtZSI6ImFkbWluIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c",
+    79→    file: "tests/fixtures/auth.json", line: 3, severity: "high", provider: "Auth", rotated: false,
+    80→  },
+    81→  {
+    82→    id: "sec-6", type: "database-url", value: "postgres://acme_admin:s3cr3tP@ss@db.acme.io:5432/production",
+    83→    file: "docker-compose.yml", line: 21, severity: "high", provider: "Postgres", rotated: false,
+    84→  },
+    85→  {
+    86→    id: "sec-7", type: "gcp", value: "AIzaSyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6",
+    87→    file: "src/services/maps.ts", line: 17, severity: "medium", provider: "Google Cloud", rotated: false,
+    88→  },
+    89→  {
+    90→    id: "sec-8", type: "api-key", value: "sk_internal_3f8d2a9c1e7b6d5a3f2c1b9a8d7e6f5c",
+    91→    file: ".env.local", line: 5, severity: "high", provider: "Internal", rotated: false,
+    92→  },
+    93→  {
+    94→    id: "sec-9", type: "azure", value: "DefaultEndpointsProtocol=https;AccountName=acmestorage;AccountKey=q9Xk2Lp7Rt8Vm3Nc6Bw1Yz4De5Hg8Jk2Ln3Mp4Qr7St==",
+    95→    file: "infra/azure.tf", line: 33, severity: "high", provider: "Azure", rotated: false,
+    96→  },
+    97→  {
+    98→    id: "sec-10", type: "token", value: "Bearer dGhpcyBpcyBhIGZha2UgYWNjZXNzIHRva2VuIGZvciBkZW1v",
+    99→    file: "src/api/client.ts", line: 56, severity: "low", provider: "Internal", rotated: true,
+   100→  },
+   101→];
+   102→
+   103→interface Integration {
+   104→  id: "github" | "gitlab" | "bitbucket";
+   105→  name: string;
+   106→  icon: React.ComponentType<{ className?: string }>;
+   107→  accent: string;
+   108→  connected: boolean;
+   109→  reposScanned: number;
+   110→  secretsFound: number;
+   111→}
+   112→
+   113→const INTEGRATIONS: Integration[] = [
+   114→  { id: "github", name: "GitHub", icon: Github, accent: "accent-cyan", connected: true, reposScanned: 47, secretsFound: 12 },
+   115→  { id: "gitlab", name: "GitLab", icon: Gitlab, accent: "accent-magenta", connected: true, reposScanned: 18, secretsFound: 3 },
+   116→  { id: "bitbucket", name: "Bitbucket", icon: GitPullRequest, accent: "accent-emerald", connected: false, reposScanned: 0, secretsFound: 0 },
+   117→];
+   118→
+   119→/* ----------------------- component ----------------------- */
+   120→
+   121→export function SecretDetection() {
+   122→  const [repo, setRepo] = useState("https://github.com/acme-io/core-api");
+   123→  const [findings, setFindings] = useState<SecretFinding[]>(SEEDED_FINDINGS);
+   124→  const [scanning, setScanning] = useState(false);
+   125→  const [revealed, setRevealed] = useState<Set<string>>(new Set());
+   126→  const [integrationState, setIntegrationState] = useState<Record<string, boolean>>(
+   127→    () => Object.fromEntries(INTEGRATIONS.map((i) => [i.id, i.connected])) as Record<string, boolean>,
+   128→  );
+   129→
+   130→  const [policy, setPolicy] = useState({
+   131→    blockCommits: true,
+   132→    scanPRs: true,
+   133→    scanOnPush: true,
+   134→    notify: false,
+   135→  });
+   136→
+   137→  const scanTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+   138→  useEffect(() => () => {
+   139→    if (scanTimerRef.current) clearTimeout(scanTimerRef.current);
+   140→  }, []);
+   141→
+   142→  const toggleReveal = useCallback((id: string) => {
+   143→    setRevealed((prev) => {
+   144→      const next = new Set(prev);
+   145→      if (next.has(id)) next.delete(id);
+   146→      else next.add(id);
+   147→      return next;
+   148→    });
+   149→  }, []);
+   150→
+   151→  const revokeSecret = useCallback((id: string) => {
+   152→    setFindings((prev) =>
+   153→      prev.map((f) => (f.id === id ? { ...f, rotated: !f.rotated } : f)),
+   154→    );
+   155→    const finding = findings.find((f) => f.id === id);
+   156→    if (finding) {
+   157→      const meta = TYPE_META[finding.type];
+   158→      if (!finding.rotated) {
+   159→        toast.success(`${meta.label} revoked & rotated`, {
+   160→          description: `${meta.provider} credential quarantined in vault.`,
+   161→        });
+   162→      } else {
+   163→        toast.info("Rotation reverted — secret active again");
+   164→      }
+   165→    }
+   166→  }, [findings]);
+   167→
+   168→  const runScan = useCallback(async () => {
+   169→    if (scanning) return;
+   170→    setScanning(true);
+   171→    toast.info("Secret scan initiated", { description: `Probing ${repo}` });
+   172→
+   173→    // shimmer ~2s, then either fetch or use seeded
+   174→    try {
+   175→      const resPromise = fetch("/api/secrets/scan", {
+   176→        method: "POST",
+   177→        headers: { "Content-Type": "application/json" },
+   178→        body: JSON.stringify({ repo }),
+   179→      });
+   180→
+   181→      // enforce a minimum ~2s shimmer for the hacker-movie effect
+   182→      const [res] = await Promise.all([
+   183→        resPromise,
+   184→        new Promise((r) => { scanTimerRef.current = setTimeout(r, 2000); }),
+   185→      ]);
+   186→
+   187→      const data = await res.json().catch(() => null);
+   188→      const incoming: SecretFinding[] = Array.isArray(data?.findings) ? data.findings : [];
+   189→
+   190→      // merge: keep current rotation state for matching ids, append new findings
+   191→      setFindings((prev) => {
+   192→        if (incoming.length === 0) return prev;
+   193→        const rotationMap = new Map(prev.map((f) => [f.id, f.rotated]));
+   194→        const merged = incoming.map((f) => ({
+   195→          ...f,
+   196→          rotated: rotationMap.has(f.id) ? (rotationMap.get(f.id) as boolean) : f.rotated,
+   197→        }));
+   198→        return merged;
+   199→      });
+   200→      toast.success(`Scan complete — ${incoming.length} secrets detected`, {
+   201→        description: incoming.filter((f) => f.severity === "critical").length > 0
+   202→          ? `${incoming.filter((f) => f.severity === "critical").length} critical · action required`
+   203→          : "No critical exposures",
+   204→      });
+   205→    } catch {
+   206→      // keep seeded findings, just toast
+   207→      toast.warning("Scan service degraded — showing cached results");
+   208→    } finally {
+   209→      setScanning(false);
+   210→    }
+   211→  }, [repo, scanning]);
+   212→
+   213→  const connectIntegration = useCallback((id: string, name: string) => {
+   214→    const nowConnected = !integrationState[id];
+   215→    setIntegrationState((prev) => ({ ...prev, [id]: nowConnected }));
+   216→    toast[nowConnected ? "success" : "info"](
+   217→      nowConnected ? `${name} connected` : `${name} disconnected`,
+   218→    );
+   219→  }, [integrationState]);
+   220→
+   221→  /* derived stats */
+   222→  const stats = useMemo(() => {
+   223→    const total = findings.length;
+   224→    const critical = findings.filter((f) => f.severity === "critical").length;
+   225→    const rotated = findings.filter((f) => f.rotated).length;
+   226→    return { total, critical, rotated };
+   227→  }, [findings]);
+   228→
+   229→  return (
+   230→    <section className="space-y-6">
+   231→      <SectionHeader
+   232→        kicker="SECRETS // DETECTION"
+   233→        title="Secret Detection System"
+   234→        icon={KeyRound}
+   235→        description="Continuously scan every commit across GitHub, GitLab and Bitbucket for leaked API keys, tokens, credentials and cloud secrets — with one-click rotation into the SentinelOS vault."
+   236→        action={
+   237→          <Button
+   238→            onClick={runScan}
+   239→            disabled={scanning}
+   240→            className="cyber-frame bg-gradient-to-r from-fuchsia-500/20 to-cyan-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/40 hover:from-fuchsia-500/30 hover:to-cyan-500/30"
+   241→          >
+   242→            <ScanLine className="h-4 w-4" />
+   243→            Scan repository
+   244→          </Button>
+   245→        }
+   246→      />
+   247→
+   248→      {/* integration cards */}
+   249→      <div className="grid gap-3 sm:grid-cols-3">
+   250→        {INTEGRATIONS.map((it, idx) => {
+   251→          const connected = integrationState[it.id];
+   252→          return (
+   253→            <motion.div
+   254→              key={it.id}
+   255→              initial={{ opacity: 0, y: 8 }}
+   256→              animate={{ opacity: 1, y: 0 }}
+   257→              transition={{ duration: 0.3, delay: idx * 0.05 }}
+   258→            >
+   259→              <GlassCard className="p-5">
+   260→                <div className="flex items-start justify-between">
+   261→                  <div className="flex items-center gap-3">
+   262→                    <div className={cn("rounded-lg bg-white/5 p-2.5 ring-1 ring-white/10", it.accent)}>
+   263→                      <it.icon className="h-5 w-5" />
+   264→                    </div>
+   265→                    <div>
+   266→                      <p className="text-sm font-semibold">{it.name}</p>
+   267→                      <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   268→                        {connected ? "Connected" : "Not connected"}
+   269→                      </p>
+   270→                    </div>
+   271→                  </div>
+   272→                  {connected ? (
+   273→                    <Pill tone="emerald">
+   274→                      <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" /> Live
+   275→                    </Pill>
+   276→                  ) : (
+   277→                    <Pill tone="muted">Offline</Pill>
+   278→                  )}
+   279→                </div>
+   280→
+   281→                <div className="mt-4 grid grid-cols-2 gap-3">
+   282→                  <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   283→                    <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Repos scanned</p>
+   284→                    <p className="mt-0.5 font-mono text-xl font-bold tabular-nums">{it.reposScanned}</p>
+   285→                  </div>
+   286→                  <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   287→                    <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Secrets found</p>
+   288→                    <p className={cn(
+   289→                      "mt-0.5 font-mono text-xl font-bold tabular-nums",
+   290→                      it.secretsFound > 0 ? "accent-red" : "accent-emerald",
+   291→                    )}>{it.secretsFound}</p>
+   292→                  </div>
+   293→                </div>
+   294→
+   295→                <Button
+   296→                  variant={connected ? "outline" : "default"}
+   297→                  size="sm"
+   298→                  className={cn(
+   299→                    "mt-4 w-full",
+   300→                    !connected && "bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-black font-medium hover:from-cyan-400 hover:to-fuchsia-400",
+   301→                  )}
+   302→                  onClick={() => connectIntegration(it.id, it.name)}
+   303→                >
+   304→                  {connected ? (
+   305→                    <><ShieldX className="h-3.5 w-3.5" /> Disconnect</>
+   306→                  ) : (
+   307→                    <><ShieldCheck className="h-3.5 w-3.5" /> Connect</>
+   308→                  )}
+   309→                </Button>
+   310→              </GlassCard>
+   311→            </motion.div>
+   312→          );
+   313→        })}
+   314→      </div>
+   315→
+   316→      {/* stats */}
+   317→      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+   318→        <StatTile label="Total Secrets Found" value={stats.total} sub="across all integrations" icon={KeyRound} accent="cyan" />
+   319→        <StatTile label="Critical Exposures" value={stats.critical} sub={stats.critical > 0 ? "immediate action" : "all clear"} icon={ShieldX} accent="red" />
+   320→        <StatTile label="Rotated / Quarantined" value={stats.rotated} sub={`${stats.total > 0 ? Math.round((stats.rotated / stats.total) * 100) : 0}% of total`} icon={CheckCircle2} accent="emerald" />
+   321→      </div>
+   322→
+   323→      {/* scan input */}
+   324→      <GlassCard className="p-5">
+   325→        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+   326→          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+   327→            <Search className="h-4 w-4 accent-violet" />
+   328→            <span className="font-mono text-xs uppercase tracking-wider">Repository URL</span>
+   329→          </div>
+   330→          <Input
+   331→            value={repo}
+   332→            onChange={(e) => setRepo(e.target.value)}
+   333→            placeholder="https://github.com/org/repo"
+   334→            className="font-mono h-10 flex-1"
+   335→            spellCheck={false}
+   336→            aria-label="Repository URL to scan"
+   337→          />
+   338→          <Button
+   339→            onClick={runScan}
+   340→            disabled={scanning || !repo.trim()}
+   341→            className="h-10 bg-gradient-to-r from-fuchsia-500 to-cyan-500 text-black font-semibold shadow-[0_0_24px_-6px_rgba(192,38,255,0.6)] hover:from-fuchsia-400 hover:to-cyan-400 disabled:opacity-50"
+   342→          >
+   343→            {scanning ? (
+   344→              <><RefreshCw className="h-4 w-4 animate-spin" /> Scanning…</>
+   345→            ) : (
+   346→              <><ScanLine className="h-4 w-4" /> Scan now</>
+   347→            )}
+   348→          </Button>
+   349→        </div>
+   350→
+   351→        {/* scan progress shimmer */}
+   352→        <AnimatePresence>
+   353→          {scanning && (
+   354→            <motion.div
+   355→              initial={{ opacity: 0, height: 0 }}
+   356→              animate={{ opacity: 1, height: "auto" }}
+   357→              exit={{ opacity: 0, height: 0 }}
+   358→              className="mt-4 overflow-hidden"
+   359→            >
+   360→              <div className="relative rounded-md border border-white/5 bg-black/40 p-3">
+   361→                <div className="absolute inset-x-0 top-0 h-px scanline" />
+   362→                <p className="font-mono text-[11px] text-muted-foreground">
+   363→                  <span className="accent-violet">[scan]</span> walking git history · HEAD…{" "}
+   364→                  <span className="cursor-blink">tree-walk</span>
+   365→                </p>
+   366→                <p className="mt-1 font-mono text-[11px] text-muted-foreground">
+   367→                  <span className="accent-cyan">[regex]</span> 18 entropy + signature rules · scanning 4,219 commits
+   368→                </p>
+   369→              </div>
+   370→            </motion.div>
+   371→          )}
+   372→        </AnimatePresence>
+   373→      </GlassCard>
+   374→
+   375→      {/* findings list + policy */}
+   376→      <div className="grid gap-4 lg:grid-cols-5">
+   377→        {/* findings list */}
+   378→        <GlassCard className="p-5 lg:col-span-3" hover={false}>
+   379→          <div className="mb-3 flex items-center justify-between">
+   380→            <div className="flex items-center gap-2">
+   381→              <KeyRound className="h-4 w-4 accent-red" />
+   382→              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+   383→                Secrets Found
+   384→              </h2>
+   385→            </div>
+   386→            <span className="font-mono text-[11px] text-muted-foreground">
+   387→              {findings.length} detected · {findings.filter((f) => !f.rotated).length} active
+   388→            </span>
+   389→          </div>
+   390→
+   391→          <div className="max-h-96 space-y-2 overflow-y-auto scrollbar-thin pr-1">
+   392→            <AnimatePresence initial={false}>
+   393→              {findings.map((f, idx) => {
+   394→                const meta = TYPE_META[f.type];
+   395→                const Icon = meta.icon;
+   396→                const isRevealed = revealed.has(f.id);
+   397→                return (
+   398→                  <motion.div
+   399→                    key={f.id}
+   400→                    layout
+   401→                    initial={{ opacity: 0, x: -8 }}
+   402→                    animate={{ opacity: 1, x: 0 }}
+   403→                    exit={{ opacity: 0, x: 8 }}
+   404→                    transition={{ duration: 0.25, delay: idx * 0.02 }}
+   405→                    className={cn(
+   406→                      "rounded-lg border bg-white/[0.02] p-3 transition-colors",
+   407→                      f.rotated
+   408→                        ? "border-emerald-500/20 opacity-75"
+   409→                        : f.severity === "critical"
+   410→                          ? "border-red-500/25 hover:border-red-500/40"
+   411→                          : "border-white/5 hover:border-cyan-500/30",
+   412→                    )}
+   413→                  >
+   414→                    <div className="flex items-start gap-3">
+   415→                      <div className={cn(
+   416→                        "mt-0.5 rounded-md p-2 ring-1",
+   417→                        f.rotated
+   418→                          ? "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30"
+   419→                          : "bg-white/5 text-muted-foreground ring-white/10",
+   420→                      )}>
+   421→                        <Icon className="h-4 w-4" />
+   422→                      </div>
+   423→                      <div className="min-w-0 flex-1">
+   424→                        <div className="flex flex-wrap items-center gap-2">
+   425→                          <span className="text-sm font-semibold">{meta.label}</span>
+   426→                          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   427→                            {meta.provider}
+   428→                          </span>
+   429→                          <SeverityBadge severity={f.severity as Severity} />
+   430→                          {f.rotated && (
+   431→                            <Pill tone="emerald">
+   432→                              <CheckCircle2 className="h-3 w-3" /> Rotated
+   433→                            </Pill>
+   434→                          )}
+   435→                        </div>
+   436→
+   437→                        {/* masked value */}
+   438→                        <div className="mt-2 flex items-center gap-2 rounded-md border border-white/5 bg-black/50 px-2.5 py-1.5">
+   439→                          <code className={cn(
+   440→                            "flex-1 overflow-x-auto scrollbar-thin font-mono text-[11.5px]",
+   441→                            f.rotated ? "text-muted-foreground/60 line-through" : "text-amber-200/90",
+   442→                          )}>
+   443→                            {isRevealed ? f.value : maskValue(f.value, f.type)}
+   444→                          </code>
+   445→                          <button
+   446→                            onClick={() => toggleReveal(f.id)}
+   447→                            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-cyan-300"
+   448→                            aria-label={isRevealed ? `Hide ${meta.label} value` : `Reveal ${meta.label} value`}
+   449→                            disabled={f.rotated}
+   450→                          >
+   451→                            {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+   452→                          </button>
+   453→                        </div>
+   454→
+   455→                        {/* file:line + actions */}
+   456→                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+   457→                          <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
+   458→                            <FileLock2 className="h-3 w-3" />
+   459→                            <span className="truncate">{f.file}</span>
+   460→                            <span className="accent-cyan">:{f.line}</span>
+   461→                          </div>
+   462→                          <div className="flex items-center gap-1.5">
+   463→                            <Button
+   464→                              size="sm"
+   465→                              variant={f.rotated ? "outline" : "destructive"}
+   466→                              className="h-7 px-2.5 text-[11px]"
+   467→                              onClick={() => revokeSecret(f.id)}
+   468→                            >
+   469→                              <RefreshCw className="h-3 w-3" />
+   470→                              {f.rotated ? "Restore" : "Revoke"}
+   471→                            </Button>
+   472→                            <Button
+   473→                              size="sm"
+   474→                              variant="ghost"
+   475→                              className="h-7 px-2.5 text-[11px] text-cyan-300 hover:text-cyan-200"
+   476→                              onClick={() => toast.info(`Opening ${f.file}:${f.line} in repo`, { description: repo })}
+   477→                            >
+   478→                              <ExternalLink className="h-3 w-3" />
+   479→                              View in repo
+   480→                            </Button>
+   481→                          </div>
+   482→                        </div>
+   483→                      </div>
+   484→                    </div>
+   485→                  </motion.div>
+   486→                );
+   487→              })}
+   488→            </AnimatePresence>
+   489→          </div>
+   490→        </GlassCard>
+   491→
+   492→        {/* policy + provider breakdown */}
+   493→        <div className="space-y-4 lg:col-span-2">
+   494→          <GlassCard className="p-5">
+   495→            <div className="mb-4 flex items-center gap-2">
+   496→              <Lock className="h-4 w-4 accent-cyan" />
+   497→              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+   498→                Secret Scanning Policy
+   499→              </h2>
+   500→            </div>
+   501→
+   502→            <div className="space-y-4">
+   503→              <PolicyToggle
+   504→                id="blockCommits"
+   505→                icon={Ban}
+   506→                label="Block commits with secrets"
+   507→                description="Reject any push containing a detected secret at the pre-receive hook."
+   508→                checked={policy.blockCommits}
+   509→                onChange={(v) => {
+   510→                  setPolicy((p) => ({ ...p, blockCommits: v }));
+   511→                  toast.success(`Secret blocking ${v ? "enabled" : "disabled"}`);
+   512→                }}
+   513→              />
+   514→              <PolicyToggle
+   515→                id="scanPRs"
+   516→                icon={GitPullRequest}
+   517→                label="Scan pull requests"
+   518→                description="Run full secret detection on every PR diff before merge."
+   519→                checked={policy.scanPRs}
+   520→                onChange={(v) => {
+   521→                  setPolicy((p) => ({ ...p, scanPRs: v }));
+   522→                  toast.success(`PR scanning ${v ? "enabled" : "disabled"}`);
+   523→                }}
+   524→              />
+   525→              <PolicyToggle
+   526→                id="scanOnPush"
+   527→                icon={Upload}
+   528→                label="Scan on push"
+   529→                description="Real-time detection on every push to any branch."
+   530→                checked={policy.scanOnPush}
+   531→                onChange={(v) => {
+   532→                  setPolicy((p) => ({ ...p, scanOnPush: v }));
+   533→                  toast.success(`Push scanning ${v ? "enabled" : "disabled"}`);
+   534→                }}
+   535→              />
+   536→              <PolicyToggle
+   537→                id="notify"
+   538→                icon={BellRing}
+   539→                label="Notify on detection"
+   540→                description="Ping #security with the commit, file and author on every hit."
+   541→                checked={policy.notify}
+   542→                onChange={(v) => {
+   543→                  setPolicy((p) => ({ ...p, notify: v }));
+   544→                  toast.success(`Notifications ${v ? "enabled" : "disabled"}`);
+   545→                }}
+   546→              />
+   547→            </div>
+   548→          </GlassCard>
+   549→
+   550→          {/* provider breakdown */}
+   551→          <GlassCard className="p-5">
+   552→            <div className="mb-3 flex items-center gap-2">
+   553→              <AlertTriangle className="h-4 w-4 accent-amber" />
+   554→              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+   555→                By Provider
+   556→              </h2>
+   557→            </div>
+   558→            <div className="space-y-2">
+   559→              {Object.entries(
+   560→                findings.reduce<Record<string, number>>((acc, f) => {
+   561→                  const p = TYPE_META[f.type].provider;
+   562→                  acc[p] = (acc[p] ?? 0) + 1;
+   563→                  return acc;
+   564→                }, {}),
+   565→              )
+   566→                .sort((a, b) => b[1] - a[1])
+   567→                .map(([provider, count]) => {
+   568→                  const pct = (count / findings.length) * 100;
+   569→                  return (
+   570→                    <div key={provider} className="space-y-1">
+   571→                      <div className="flex items-center justify-between font-mono text-[11px]">
+   572→                        <span className="text-muted-foreground">{provider}</span>
+   573→                        <span className="tabular-nums text-foreground">{count}</span>
+   574→                      </div>
+   575→                      <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+   576→                        <motion.div
+   577→                          className="h-full rounded-full"
+   578→                          style={{ background: "linear-gradient(90deg, #c026ff, #22e3ff)" }}
+   579→                          initial={{ width: 0 }}
+   580→                          animate={{ width: `${pct}%` }}
+   581→                          transition={{ duration: 0.5 }}
+   582→                        />
+   583→                      </div>
+   584→                    </div>
+   585→                  );
+   586→                })}
+   587→              {findings.length === 0 && (
+   588→                <p className="font-mono text-xs text-muted-foreground">No secrets detected — vault is clean.</p>
+   589→              )}
+   590→            </div>
+   591→          </GlassCard>
+   592→        </div>
+   593→      </div>
+   594→    </section>
+   595→  );
+   596→}
+   597→
+   598→/* ----------------------- policy toggle ----------------------- */
+   599→
+   600→function PolicyToggle({
+   601→  id, icon: Icon, label, description, checked, onChange,
+   602→}: {
+   603→  id: string;
+   604→  icon: React.ComponentType<{ className?: string }>;
+   605→  label: string;
+   606→  description: string;
+   607→  checked: boolean;
+   608→  onChange: (v: boolean) => void;
+   609→}) {
+   610→  return (
+   611→    <div className="flex items-start justify-between gap-3">
+   612→      <div className="flex items-start gap-3">
+   613→        <div className={cn(
+   614→          "mt-0.5 rounded-md p-1.5 ring-1 transition-colors",
+   615→          checked
+   616→            ? "bg-cyan-500/10 text-cyan-300 ring-cyan-500/30"
+   617→            : "bg-white/5 text-muted-foreground ring-white/10",
+   618→        )}>
+   619→          <Icon className="h-3.5 w-3.5" />
+   620→        </div>
+   621→        <div className="space-y-0.5">
+   622→          <Label htmlFor={id} className="text-sm font-medium cursor-pointer">{label}</Label>
+   623→          <p className="text-xs text-muted-foreground max-w-[200px]">{description}</p>
+   624→        </div>
+   625→      </div>
+   626→      <Switch
+   627→        id={id}
+   628→        checked={checked}
+   629→        onCheckedChange={onChange}
+   630→        aria-label={label}
+   631→      />
+   632→    </div>
+   633→  );
+   634→}
+   635→

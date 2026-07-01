@@ -1,0 +1,662 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+     4→import { motion, AnimatePresence } from "framer-motion";
+     5→import {
+     6→  Bug, Crosshair, ShieldCheck, ShieldX, ShieldAlert, Lock, DatabaseZap,
+     7→  KeyRound, ServerCog, Terminal as TerminalIcon, Play, FileDown, Ticket,
+     8→  ChevronDown, ChevronRight, Clock, Activity, Target, Zap, CheckCircle2,
+     9→  CircleDot, Ban, RadioTower,
+    10→} from "lucide-react";
+    11→import { Button } from "@/components/ui/button";
+    12→import { Input } from "@/components/ui/input";
+    13→import { Badge } from "@/components/ui/badge";
+    14→import {
+    15→  BarChart, Bar, XAxis, YAxis, Tooltip as RTooltip, ResponsiveContainer,
+    16→  CartesianGrid,
+    17→} from "recharts";
+    18→import { toast } from "sonner";
+    19→import {
+    20→  GlassCard, SectionHeader, StatTile, Pill,
+    21→} from "@/components/sentinelos/shared";
+    22→import { PENTEST_VECTORS } from "@/lib/sentinelos/data";
+    23→import type {
+    24→  PentestRun, PentestVector, PentestReport,
+    25→} from "@/lib/sentinelos/types";
+    26→import { cn } from "@/lib/utils";
+    27→
+    28→/* ----------------------- helpers / constants ----------------------- */
+    29→
+    30→type VectorStatus = PentestVector["status"];
+    31→type VectorCategory = PentestVector["category"];
+    32→
+    33→const CATEGORY_ICON: Record<VectorCategory, React.ComponentType<{ className?: string }>> = {
+    34→  xss: Bug,
+    35→  sqli: DatabaseZap,
+    36→  csrf: Lock,
+    37→  "path-traversal": ShieldAlert,
+    38→  bruteforce: KeyRound,
+    39→  "api-abuse": ServerCog,
+    40→};
+    41→
+    42→const CATEGORY_LABEL: Record<VectorCategory, string> = {
+    43→  xss: "XSS",
+    44→  sqli: "SQLi",
+    45→  csrf: "CSRF",
+    46→  "path-traversal": "Path Traversal",
+    47→  bruteforce: "Brute Force",
+    48→  "api-abuse": "API Abuse",
+    49→};
+    50→
+    51→const STATUS_META: Record<
+    52→  VectorStatus,
+    53→  { label: string; tone: "emerald" | "red" | "amber" | "cyan"; icon: React.ComponentType<{ className?: string }> }
+    54→> = {
+    55→  pass: { label: "PASS", tone: "emerald", icon: ShieldCheck },
+    56→  fail: { label: "VULNERABLE", tone: "red", icon: ShieldX },
+    57→  blocked: { label: "BLOCKED", tone: "amber", icon: Ban },
+    58→  running: { label: "RUNNING", tone: "cyan", icon: CircleDot },
+    59→};
+    60→
+    61→const PILL_TONE: Record<"emerald" | "red" | "amber" | "cyan", string> = {
+    62→  emerald: "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30",
+    63→  red: "bg-red-500/10 text-red-300 ring-red-500/30",
+    64→  amber: "bg-amber-500/10 text-amber-300 ring-amber-500/30",
+    65→  cyan: "bg-cyan-500/10 text-cyan-300 ring-cyan-500/30",
+    66→};
+    67→
+    68→interface LogLine {
+    69→  ts: string;
+    70→  level: "info" | "warn" | "good" | "bad" | "sys";
+    71→  text: string;
+    72→}
+    73→
+    74→interface PastRun {
+    75→  id: string;
+    76→  target: string;
+    77→  when: string;
+    78→  score: number;
+    79→  vectors: number;
+    80→  critical: number;
+    81→}
+    82→
+    83→const PAST_RUNS: PastRun[] = [
+    84→  { id: "pt-prev-1", target: "https://acme.io", when: "2 days ago", score: 72, vectors: 8, critical: 2 },
+    85→  { id: "pt-prev-2", target: "https://api.acme.io", when: "5 days ago", score: 81, vectors: 8, critical: 1 },
+    86→  { id: "pt-prev-3", target: "https://shop.acme.io", when: "1 week ago", score: 64, vectors: 8, critical: 3 },
+    87→];
+    88→
+    89→/* ----------------------- component ----------------------- */
+    90→
+    91→export function Pentest() {
+    92→  const [target, setTarget] = useState("https://acme.io");
+    93→  const [run, setRun] = useState<PentestRun | null>(null);
+    94→  const [logs, setLogs] = useState<LogLine[]>([]);
+    95→  const [elapsed, setElapsed] = useState(0);
+    96→  const [expandedVector, setExpandedVector] = useState<string | null>(null);
+    97→  const [remediationChecks, setRemediationChecks] = useState<Record<number, boolean>>({});
+    98→
+    99→  const logEndRef = useRef<HTMLDivElement>(null);
+   100→  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+   101→  const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+   102→  const startTimeRef = useRef<number>(0);
+   103→
+   104→  /* clear timers on unmount */
+   105→  useEffect(() => {
+   106→    return () => {
+   107→      timersRef.current.forEach(clearTimeout);
+   108→      if (tickRef.current) clearInterval(tickRef.current);
+   109→    };
+   110→  }, []);
+   111→
+   112→  /* autoscroll terminal */
+   113→  useEffect(() => {
+   114→    logEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+   115→  }, [logs]);
+   116→
+   117→  const appendLog = useCallback((level: LogLine["level"], text: string) => {
+   118→    const ts = new Date().toLocaleTimeString("en-US", { hour12: false });
+   119→    setLogs((prev) => [...prev, { ts, level, text }].slice(-200));
+   120→  }, []);
+   121→
+   122→  const launchScan = useCallback(async () => {
+   123→    // reset
+   124→    timersRef.current.forEach(clearTimeout);
+   125→    timersRef.current = [];
+   126→    setRemediationChecks({});
+   127→    setExpandedVector(null);
+   128→
+   129→    const vectors: PentestVector[] = PENTEST_VECTORS.map((v) => ({
+   130→      ...v,
+   131→      status: "running" as VectorStatus,
+   132→    }));
+   133→
+   134→    const runId = `pt-${Date.now()}`;
+   135→    const startedAt = new Date().toISOString();
+   136→    const newRun: PentestRun = {
+   137→      id: runId, target, vectors, status: "running", startedAt, score: 0,
+   138→    };
+   139→    setRun(newRun);
+   140→    setLogs([]);
+   141→    setElapsed(0);
+   142→    startTimeRef.current = Date.now();
+   143→
+   144→    // tick elapsed timer
+   145→    if (tickRef.current) clearInterval(tickRef.current);
+   146→    tickRef.current = setInterval(() => {
+   147→      setElapsed(Date.now() - startTimeRef.current);
+   148→    }, 100);
+   149→
+   150→    appendLog("sys", `SentinelOS pentest engine v2.4.0 initializing…`);
+   151→    appendLog("info", `Target locked: ${target}`);
+   152→    appendLog("info", `Loaded ${vectors.length} attack vectors across ${new Set(vectors.map((v) => v.category)).size} categories`);
+   153→    appendLog("sys", `Spawning 6 autonomous exploitation agents…`);
+   154→
+   155→    // schedule each vector
+   156→    vectors.forEach((vec, idx) => {
+   157→      const t0 = 600 + idx * 1100 + Math.random() * 300;
+   158→      const t1 = t0 + 900 + Math.random() * 500;
+   159→
+   160→      const startTimer = setTimeout(() => {
+   161→        appendLog("info", `[*] Testing ${vec.name} on /${vec.category === "api-abuse" ? "api/orders" : vec.category === "path-traversal" ? "api/download" : vec.category === "sqli" ? "api/user" : vec.category === "bruteforce" ? "login" : vec.category === "csrf" ? "settings" : "search"}…`);
+   162→        if (idx === 2) appendLog("info", `[*] Fuzzing payload: ${vec.payload?.slice(0, 48) ?? "(none)"}…`);
+   163→      }, t0);
+   164→      timersRef.current.push(startTimer);
+   165→
+   166→      const endTimer = setTimeout(() => {
+   167→        // resolve final status from PENTEST_VECTORS seed
+   168→        const finalStatus = PENTEST_VECTORS[idx].status;
+   169→        setRun((prev) => {
+   170→          if (!prev) return prev;
+   171→          const updated = prev.vectors.map((v, i) =>
+   172→            i === idx ? { ...v, status: finalStatus, detail: PENTEST_VECTORS[i].detail } : v,
+   173→          );
+   174→          return { ...prev, vectors: updated };
+   175→        });
+   176→
+   177→        if (finalStatus === "fail") {
+   178→          appendLog("bad", `[!] VULNERABLE: ${vec.name} — ${PENTEST_VECTORS[idx].detail}`);
+   179→        } else if (finalStatus === "blocked") {
+   180→          appendLog("good", `[+] BLOCKED by SentinelOS ${vec.category === "csrf" ? "CSRF middleware" : vec.category === "bruteforce" ? "rate limiter" : "WAF"}: ${vec.name}`);
+   181→        } else {
+   182→          appendLog("warn", `[~] No exploit found: ${vec.name}`);
+   183→        }
+   184→      }, t1);
+   185→      timersRef.current.push(endTimer);
+   186→    });
+   187→
+   188→    // finish
+   189→    const totalMs = 600 + vectors.length * 1100 + 1400;
+   190→    const finishTimer = setTimeout(async () => {
+   191→      appendLog("sys", `All vectors exhausted. Generating executive report…`);
+   192→      try {
+   193→        const res = await fetch("/api/pentest/run", {
+   194→          method: "POST",
+   195→          headers: { "Content-Type": "application/json" },
+   196→          body: JSON.stringify({ target }),
+   197→        });
+   198→        const report: PentestReport = await res.json();
+   199→
+   200→        const fails = PENTEST_VECTORS.filter((v) => v.status === "fail").length;
+   201→        const blocked = PENTEST_VECTORS.filter((v) => v.status === "blocked").length;
+   202→        const passed = PENTEST_VECTORS.filter((v) => v.status === "pass").length;
+   203→        const score = Math.max(35, 100 - fails * 14 - blocked * 2 + passed * 2);
+   204→
+   205→        setRun((prev) => (prev ? { ...prev, status: "complete", score, report } : prev));
+   206→        appendLog("good", `[+] Report generated. Coverage ${report.coverage}% · ${report.criticalFindings} critical finding(s).`);
+   207→      } catch {
+   208→        appendLog("bad", `[!] Report generation failed; using cached results.`);
+   209→      }
+   210→      if (tickRef.current) clearInterval(tickRef.current);
+   211→    }, totalMs);
+   212→    timersRef.current.push(finishTimer);
+   213→  }, [target, appendLog]);
+   214→
+   215→  /* derived: stats */
+   216→  const stats = useMemo(() => {
+   217→    if (!run) {
+   218→      return { pass: 0, fail: 0, blocked: 0, running: PENTEST_VECTORS.length, done: 0, total: PENTEST_VECTORS.length };
+   219→    }
+   220→    const pass = run.vectors.filter((v) => v.status === "pass").length;
+   221→    const fail = run.vectors.filter((v) => v.status === "fail").length;
+   222→    const blocked = run.vectors.filter((v) => v.status === "blocked").length;
+   223→    const running = run.vectors.filter((v) => v.status === "running").length;
+   224→    return { pass, fail, blocked, running, done: pass + fail + blocked, total: run.vectors.length };
+   225→  }, [run]);
+   226→
+   227→  const overallProgress = run ? (stats.done / stats.total) * 100 : 0;
+   228→
+   229→  const chartData = useMemo(() => {
+   230→    const cats: VectorCategory[] = ["xss", "sqli", "csrf", "path-traversal", "bruteforce", "api-abuse"];
+   231→    return cats.map((c) => {
+   232→      const list = (run?.vectors ?? PENTEST_VECTORS).filter((v) => v.category === c);
+   233→      return {
+   234→        cat: CATEGORY_LABEL[c],
+   235→        pass: list.filter((v) => v.status === "pass").length,
+   236→        fail: list.filter((v) => v.status === "fail").length,
+   237→        blocked: list.filter((v) => v.status === "blocked").length,
+   238→      };
+   239→    });
+   240→  }, [run]);
+   241→
+   242→  const elapsedStr = useMemo(() => {
+   243→    const s = Math.floor(elapsed / 1000);
+   244→    const ms = Math.floor((elapsed % 1000) / 10);
+   245→    return `${String(s).padStart(2, "0")}.${String(ms).padStart(2, "0")}s`;
+   246→  }, [elapsed]);
+   247→
+   248→  return (
+   249→    <section className="space-y-6">
+   250→      <SectionHeader
+   251→        kicker="PENTEST // AUTONOMOUS"
+   252→        title="AI Penetration Testing"
+   253→        icon={Bug}
+   254→        description="Autonomous red-team agents continuously probe your perimeter for XSS, SQLi, CSRF, path traversal, brute force and API abuse — then ship a remediation playbook."
+   255→        action={
+   256→          <Button
+   257→            onClick={() => { launchScan(); }}
+   258→            disabled={run?.status === "running"}
+   259→            className="cyber-frame bg-gradient-to-r from-cyan-500/20 to-fuchsia-500/20 text-cyan-200 ring-1 ring-cyan-400/40 hover:from-cyan-500/30 hover:to-fuchsia-500/30"
+   260→          >
+   261→            <Zap className="h-4 w-4" />
+   262→            New Scan
+   263→          </Button>
+   264→        }
+   265→      />
+   266→
+   267→      {/* Stats row */}
+   268→      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+   269→        <StatTile label="Vectors Run" value={run ? stats.done : "—"} sub={`of ${PENTEST_VECTORS.length} configured`} icon={Crosshair} accent="cyan" />
+   270→        <StatTile label="Vulnerable" value={stats.fail} sub="exploits found" icon={ShieldX} accent="red" />
+   271→        <StatTile label="Blocked" value={stats.blocked} sub="SentinelOS intercepted" icon={Ban} accent="amber" />
+   272→        <StatTile label="Risk Score" value={run?.status === "complete" ? run.score : "—"} sub={run?.status === "complete" ? "post-scan" : "pending"} icon={Activity} accent={run && run.score >= 80 ? "emerald" : "magenta"} />
+   273→      </div>
+   274→
+   275→      {/* Target + launch */}
+   276→      <GlassCard className="p-5">
+   277→        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+   278→          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+   279→            <Target className="h-4 w-4 accent-cyan" />
+   280→            <span className="font-mono text-xs uppercase tracking-wider">Target</span>
+   281→          </div>
+   282→          <Input
+   283→            value={target}
+   284→            onChange={(e) => setTarget(e.target.value)}
+   285→            placeholder="https://your-app.com"
+   286→            className="font-mono h-10 flex-1"
+   287→            spellCheck={false}
+   288→            aria-label="Pentest target URL"
+   289→          />
+   290→          <Button
+   291→            onClick={launchScan}
+   292→            disabled={run?.status === "running" || !target.trim()}
+   293→            className="h-10 bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-black font-semibold shadow-[0_0_24px_-6px_rgba(34,227,255,0.6)] hover:from-cyan-400 hover:to-fuchsia-400 disabled:opacity-50"
+   294→          >
+   295→            {run?.status === "running" ? (
+   296→              <><Activity className="h-4 w-4 animate-pulse" /> Attacking…</>
+   297→            ) : (
+   298→              <><Play className="h-4 w-4" /> Launch simulated attack suite</>
+   299→            )}
+   300→          </Button>
+   301→        </div>
+   302→      </GlassCard>
+   303→
+   304→      {/* Run progress + terminal */}
+   305→      <AnimatePresence>
+   306→        {run && (
+   307→          <motion.div
+   308→            initial={{ opacity: 0, height: 0 }}
+   309→            animate={{ opacity: 1, height: "auto" }}
+   310→            exit={{ opacity: 0, height: 0 }}
+   311→            transition={{ duration: 0.3 }}
+   312→          >
+   313→            <GlassCard className="p-0 overflow-hidden" hover={false}>
+   314→              {/* header strip */}
+   315→              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/5 bg-black/30 px-5 py-3">
+   316→                <div className="flex items-center gap-3">
+   317→                  <TerminalIcon className="h-4 w-4 accent-cyan" />
+   318→                  <span className="font-mono text-xs text-muted-foreground">pentest://</span>
+   319→                  <span className="font-mono text-xs text-foreground">{run.target}</span>
+   320→                  <Pill tone={run.status === "running" ? "cyan" : run.status === "complete" ? "emerald" : "muted"}>
+   321→                    {run.status === "running" && <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" />}
+   322→                    {run.status.toUpperCase()}
+   323→                  </Pill>
+   324→                </div>
+   325→                <div className="flex items-center gap-4 font-mono text-xs text-muted-foreground">
+   326→                  <span className="flex items-center gap-1.5"><Clock className="h-3 w-3" /> {elapsedStr}</span>
+   327→                  <span className="flex items-center gap-1.5">
+   328→                    <span className={cn(stats.fail > 0 ? "accent-red" : "accent-emerald")}>{stats.done}</span>
+   329→                    <span className="opacity-50">/ {stats.total}</span>
+   330→                  </span>
+   331→                </div>
+   332→              </div>
+   333→
+   334→              {/* overall progress */}
+   335→              <div className="border-b border-white/5 px-5 py-3">
+   336→                <div className="mb-1.5 flex items-center justify-between font-mono text-[11px]">
+   337→                  <span className="text-muted-foreground">OVERALL PROGRESS</span>
+   338→                  <span className="accent-cyan tabular-nums">{overallProgress.toFixed(0)}%</span>
+   339→                </div>
+   340→                <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-white/5">
+   341→                  <motion.div
+   342→                    className="absolute inset-y-0 left-0 rounded-full"
+   343→                    style={{ background: "linear-gradient(90deg, #22e3ff, #c026ff)" }}
+   344→                    initial={{ width: "0%" }}
+   345→                    animate={{ width: `${overallProgress}%` }}
+   346→                    transition={{ duration: 0.4 }}
+   347→                  />
+   348→                </div>
+   349→              </div>
+   350→
+   351→              {/* terminal log */}
+   352→              <div className="relative bg-black/60 p-4 font-mono text-[12.5px] leading-relaxed">
+   353→                <div className="absolute inset-x-0 top-0 h-px scanline" />
+   354→                <div className="max-h-72 overflow-y-auto scrollbar-thin pr-2">
+   355→                  {logs.length === 0 && (
+   356→                    <div className="text-muted-foreground/60 cursor-blink">awaiting target acquisition</div>
+   357→                  )}
+   358→                  {logs.map((l, i) => (
+   359→                    <div key={i} className="flex gap-2">
+   360→                      <span className="text-muted-foreground/40 tabular-nums">{l.ts}</span>
+   361→                      <span
+   362→                        className={cn(
+   363→                          "shrink-0",
+   364→                          l.level === "info" && "accent-cyan",
+   365→                          l.level === "warn" && "accent-amber",
+   366→                          l.level === "good" && "accent-emerald",
+   367→                          l.level === "bad" && "accent-red",
+   368→                          l.level === "sys" && "text-muted-foreground",
+   369→                        )}
+   370→                      >
+   371→                        {l.level === "info" && "[*]"}
+   372→                        {l.level === "warn" && "[~]"}
+   373→                        {l.level === "good" && "[+]"}
+   374→                        {l.level === "bad" && "[!]"}
+   375→                        {l.level === "sys" && "[#]"}
+   376→                      </span>
+   377→                      <span className={cn(
+   378→                        l.level === "good" && "text-emerald-200/90",
+   379→                        l.level === "bad" && "text-red-200/90",
+   380→                        l.level === "warn" && "text-amber-200/90",
+   381→                        l.level === "info" && "text-cyan-100/90",
+   382→                        l.level === "sys" && "text-muted-foreground",
+   383→                      )}>
+   384→                        {l.text}
+   385→                      </span>
+   386→                    </div>
+   387→                  ))}
+   388→                  {run.status === "running" && (
+   389→                    <div className="mt-1 accent-cyan cursor-blink">exploit_agent@sentinelos</div>
+   390→                  )}
+   391→                  <div ref={logEndRef} />
+   392→                </div>
+   393→              </div>
+   394→            </GlassCard>
+   395→          </motion.div>
+   396→        )}
+   397→      </AnimatePresence>
+   398→
+   399→      {/* Vectors grid */}
+   400→      <div>
+   401→        <div className="mb-3 flex items-center justify-between">
+   402→          <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+   403→            Attack Vectors {run ? "· Results" : "· Checklist"}
+   404→          </h2>
+   405→          {!run && (
+   406→            <span className="font-mono text-[11px] text-muted-foreground">
+   407→              {PENTEST_VECTORS.length} vectors will be tested on launch
+   408→            </span>
+   409→          )}
+   410→        </div>
+   411→        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+   412→          {(run?.vectors ?? PENTEST_VECTORS).map((vec, idx) => {
+   413→            const Icon = CATEGORY_ICON[vec.category];
+   414→            const status = vec.status;
+   415→            const meta = STATUS_META[status];
+   416→            const isExpanded = expandedVector === vec.id;
+   417→            const delay = run ? 0 : idx * 0.04;
+   418→            return (
+   419→              <motion.div
+   420→                key={vec.id}
+   421→                initial={{ opacity: 0, y: 8 }}
+   422→                animate={{ opacity: 1, y: 0 }}
+   423→                transition={{ duration: 0.3, delay }}
+   424→              >
+   425→                <GlassCard className="p-4" hover>
+   426→                  <button
+   427→                    onClick={() => vec.payload && setExpandedVector(isExpanded ? null : vec.id)}
+   428→                    className="flex w-full items-start gap-3 text-left"
+   429→                    aria-expanded={isExpanded}
+   430→                    aria-label={`${vec.name} — ${meta.label}. ${vec.detail}`}
+   431→                  >
+   432→                    <div className={cn(
+   433→                      "mt-0.5 rounded-md p-2 ring-1",
+   434→                      status === "fail" && "bg-red-500/10 ring-red-500/30 text-red-300",
+   435→                      status === "pass" && "bg-emerald-500/10 ring-emerald-500/30 text-emerald-300",
+   436→                      status === "blocked" && "bg-amber-500/10 ring-amber-500/30 text-amber-300",
+   437→                      status === "running" && "bg-cyan-500/10 ring-cyan-500/30 text-cyan-300",
+   438→                      !run && "bg-white/5 ring-white/10 text-muted-foreground",
+   439→                    )}>
+   440→                      <Icon className="h-4 w-4" />
+   441→                    </div>
+   442→                    <div className="min-w-0 flex-1">
+   443→                      <div className="flex items-center justify-between gap-2">
+   444→                        <p className="truncate text-sm font-semibold">{vec.name}</p>
+   445→                        {vec.payload && (
+   446→                          isExpanded
+   447→                            ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+   448→                            : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+   449→                        )}
+   450→                      </div>
+   451→                      <div className="mt-1 flex items-center gap-2">
+   452→                        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   453→                          {CATEGORY_LABEL[vec.category]}
+   454→                        </span>
+   455→                        {(run || status !== "running") && (
+   456→                          <span className={cn(
+   457→                            "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide ring-1",
+   458→                            PILL_TONE[meta.tone],
+   459→                            status === "running" && "animate-pulse",
+   460→                          )}>
+   461→                            <meta.icon className="h-3 w-3" />
+   462→                            {meta.label}
+   463→                          </span>
+   464→                        )}
+   465→                        {!run && (
+   466→                          <span className="inline-flex items-center gap-1 rounded-full bg-white/5 px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground ring-1 ring-white/10">
+   467→                            <RadioTower className="h-3 w-3" /> queued
+   468→                          </span>
+   469→                        )}
+   470→                      </div>
+   471→                      <p className="mt-2 text-xs text-muted-foreground line-clamp-2">{vec.detail}</p>
+   472→                    </div>
+   473→                  </button>
+   474→
+   475→                  <AnimatePresence>
+   476→                    {isExpanded && vec.payload && (
+   477→                      <motion.div
+   478→                        initial={{ opacity: 0, height: 0 }}
+   479→                        animate={{ opacity: 1, height: "auto" }}
+   480→                        exit={{ opacity: 0, height: 0 }}
+   481→                        transition={{ duration: 0.2 }}
+   482→                        className="overflow-hidden"
+   483→                      >
+   484→                        <div className="mt-3 rounded-md border border-white/5 bg-black/50 p-3">
+   485→                          <div className="mb-1 flex items-center justify-between">
+   486→                            <span className="font-mono text-[10px] uppercase tracking-wider accent-cyan">payload</span>
+   487→                            <span className="font-mono text-[10px] text-muted-foreground">exploit_attempt.txt</span>
+   488→                          </div>
+   489→                          <pre className="overflow-x-auto scrollbar-thin font-mono text-[11.5px] text-emerald-200/90 whitespace-pre-wrap break-all">
+   490→{vec.payload}
+   491→                          </pre>
+   492→                        </div>
+   493→                      </motion.div>
+   494→                    )}
+   495→                  </AnimatePresence>
+   496→                </GlassCard>
+   497→              </motion.div>
+   498→            );
+   499→          })}
+   500→        </div>
+   501→      </div>
+   502→
+   503→      {/* Report */}
+   504→      <AnimatePresence>
+   505→        {run?.status === "complete" && run.report && (
+   506→          <motion.div
+   507→            initial={{ opacity: 0, y: 16 }}
+   508→            animate={{ opacity: 1, y: 0 }}
+   509→            exit={{ opacity: 0 }}
+   510→            transition={{ duration: 0.4 }}
+   511→            className="grid gap-4 lg:grid-cols-5"
+   512→          >
+   513→            {/* executive summary */}
+   514→            <GlassCard className="p-6 lg:col-span-3" hover={false}>
+   515→              <div className="mb-4 flex items-center justify-between">
+   516→                <div className="flex items-center gap-2">
+   517→                  <FileDown className="h-4 w-4 accent-cyan" />
+   518→                  <h3 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Executive Summary</h3>
+   519→                </div>
+   520→                <Pill tone={run.score >= 80 ? "emerald" : run.score >= 60 ? "amber" : "red"}>
+   521→                  Risk {run.score}/100
+   522→                </Pill>
+   523→              </div>
+   524→
+   525→              <p className="text-sm leading-relaxed text-foreground/90">{run.report.executive}</p>
+   526→
+   527→              <div className="mt-5 grid grid-cols-3 gap-3">
+   528→                <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   529→                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Coverage</p>
+   530→                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums accent-cyan">{run.report.coverage}%</p>
+   531→                </div>
+   532→                <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   533→                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Critical</p>
+   534→                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums accent-red">{run.report.criticalFindings}</p>
+   535→                </div>
+   536→                <div className="rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   537→                  <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Remediation</p>
+   538→                  <p className="mt-1 font-mono text-2xl font-bold tabular-nums accent-emerald">{run.report.remediation.length}</p>
+   539→                </div>
+   540→              </div>
+   541→
+   542→              <div className="mt-5">
+   543→                <p className="mb-2 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Remediation Checklist</p>
+   544→                <ul className="space-y-2">
+   545→                  {run.report.remediation.map((step, i) => {
+   546→                    const checked = !!remediationChecks[i];
+   547→                    return (
+   548→                      <li key={i}>
+   549→                        <button
+   550→                          onClick={() => {
+   551→                            setRemediationChecks((p) => ({ ...p, [i]: !p[i] }));
+   552→                            if (!checked) toast.success(`Remediation step marked complete`, { description: step.slice(0, 80) + (step.length > 80 ? "…" : "") });
+   553→                          }}
+   554→                          className="flex w-full items-start gap-3 rounded-md border border-white/5 bg-white/[0.02] p-3 text-left transition-colors hover:border-cyan-500/30"
+   555→                        >
+   556→                          {checked
+   557→                            ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 accent-emerald" />
+   558→                            : <CircleDot className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />}
+   559→                          <span className={cn("text-sm", checked && "text-muted-foreground line-through")}>
+   560→                            <span className="font-mono text-[10px] accent-cyan">#{String(i + 1).padStart(2, "0")} </span>
+   561→                            {step}
+   562→                          </span>
+   563→                        </button>
+   564→                      </li>
+   565→                    );
+   566→                  })}
+   567→                </ul>
+   568→              </div>
+   569→
+   570→              <div className="mt-5 flex flex-wrap gap-2">
+   571→                <Button
+   572→                  onClick={() => toast.success("Pentest report exported", { description: `${run.target} · ${run.report.coverage}% coverage · PDF ready` })}
+   573→                  className="bg-gradient-to-r from-cyan-500 to-fuchsia-500 text-black font-medium hover:from-cyan-400 hover:to-fuchsia-400"
+   574→                >
+   575→                  <FileDown className="h-4 w-4" /> Export report (PDF)
+   576→                </Button>
+   577→                <Button
+   578→                  variant="outline"
+   579→                  onClick={() => toast.success(`${run.report.remediation.length} remediation tickets created`, { description: "Synced to Jira · board: SEC-OPS" })}
+   580→                  className="border-cyan-500/30 bg-transparent text-cyan-200 hover:bg-cyan-500/10 hover:text-cyan-100"
+   581→                >
+   582→                  <Ticket className="h-4 w-4" /> Create remediation tickets
+   583→                </Button>
+   584→              </div>
+   585→            </GlassCard>
+   586→
+   587→            {/* chart */}
+   588→            <GlassCard className="p-6 lg:col-span-2" hover={false}>
+   589→              <div className="mb-4 flex items-center justify-between">
+   590→                <h3 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Vector Outcome by Category</h3>
+   591→              </div>
+   592→              <div className="h-64">
+   593→                <ResponsiveContainer width="100%" height="100%">
+   594→                  <BarChart data={chartData} margin={{ top: 8, right: 8, bottom: 4, left: -16 }}>
+   595→                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+   596→                    <XAxis dataKey="cat" tick={{ fill: "rgba(255,255,255,0.5)", fontSize: 10, fontFamily: "monospace" }} tickLine={false} axisLine={{ stroke: "rgba(255,255,255,0.1)" }} />
+   597→                    <YAxis allowDecimals={false} tick={{ fill: "rgba(255,255,255,0.5)", fontSize: 10, fontFamily: "monospace" }} tickLine={false} axisLine={{ stroke: "rgba(255,255,255,0.1)" }} />
+   598→                    <RTooltip
+   599→                      cursor={{ fill: "rgba(255,255,255,0.04)" }}
+   600→                      contentStyle={{
+   601→                        background: "rgba(12,10,26,0.95)",
+   602→                        border: "1px solid rgba(34,227,255,0.3)",
+   603→                        borderRadius: "8px",
+   604→                        fontFamily: "monospace",
+   605→                        fontSize: "12px",
+   606→                      }}
+   607→                    />
+   608→                    <Bar dataKey="pass" stackId="a" fill="#00ffa3" radius={[0, 0, 0, 0]} />
+   609→                    <Bar dataKey="blocked" stackId="a" fill="#ffb020" />
+   610→                    <Bar dataKey="fail" stackId="a" fill="#ff3860" radius={[4, 4, 0, 0]} />
+   611→                  </BarChart>
+   612→                </ResponsiveContainer>
+   613→              </div>
+   614→              <div className="mt-3 flex items-center justify-center gap-4 font-mono text-[11px]">
+   615→                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-emerald-400" /> Pass</span>
+   616→                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-amber-400" /> Blocked</span>
+   617→                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm bg-red-400" /> Fail</span>
+   618→              </div>
+   619→            </GlassCard>
+   620→          </motion.div>
+   621→        )}
+   622→      </AnimatePresence>
+   623→
+   624→      {/* Recent runs */}
+   625→      <div>
+   626→        <h2 className="mb-3 font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">Recent Runs</h2>
+   627→        <GlassCard className="divide-y divide-white/5 p-0" hover={false}>
+   628→          {PAST_RUNS.map((r) => (
+   629→            <div key={r.id} className="flex items-center justify-between gap-3 p-4">
+   630→              <div className="flex min-w-0 items-center gap-3">
+   631→                <div className={cn(
+   632→                  "flex h-9 w-9 shrink-0 items-center justify-center rounded-md font-mono text-xs font-bold ring-1",
+   633→                  r.score >= 80 ? "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30"
+   634→                  : r.score >= 70 ? "bg-amber-500/10 text-amber-300 ring-amber-500/30"
+   635→                  : "bg-red-500/10 text-red-300 ring-red-500/30"
+   636→                )}>
+   637→                  {r.score}
+   638→                </div>
+   639→                <div className="min-w-0">
+   640→                  <p className="truncate font-mono text-sm text-foreground">{r.target}</p>
+   641→                  <p className="font-mono text-[11px] text-muted-foreground">{r.when} · {r.vectors} vectors · {r.critical} critical</p>
+   642→                </div>
+   643→              </div>
+   644→              <div className="flex items-center gap-2">
+   645→                <Badge variant="outline" className="font-mono text-[10px] uppercase tracking-wider">complete</Badge>
+   646→                <Button
+   647→                  variant="ghost"
+   648→                  size="sm"
+   649→                  className="font-mono text-[11px] text-cyan-300 hover:text-cyan-200"
+   650→                  onClick={() => { setTarget(r.target); toast.info("Target loaded — click Launch to re-run"); }}
+   651→                >
+   652→                  Re-run
+   653→                </Button>
+   654→              </div>
+   655→            </div>
+   656→          ))}
+   657→        </GlassCard>
+   658→      </div>
+   659→    </section>
+   660→  );
+   661→}
+   662→

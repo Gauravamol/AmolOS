@@ -1,4 +1,4 @@
-// SentinelOS Prisma schema
+// SentinelOS Prisma schema — production security platform
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,107 +8,235 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-model Project {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  repo      String?
-  language  String   @default("typescript")
-  score     Int      @default(0)
-  tenantId  String
-  createdAt DateTime @default(now())
-  scans     Scan[]
-  vulns     Vulnerability[]
-}
-
-model Scan {
-  id         String   @id @default(cuid())
-  projectId  String
-  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  type       String   // "review" | "pentest" | "secret" | "dependency"
-  status     String   @default("running") // running | complete | failed
-  score      Int      @default(0)
-  findings   Int      @default(0)
-  reportJson String?
-  startedAt  DateTime @default(now())
-  finishedAt DateTime?
-}
-
-model Vulnerability {
-  id        String   @id @default(cuid())
-  projectId String
-  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  title     String
-  category  String
-  severity  String
-  cvss      Float    @default(0)
-  status    String   @default("open")
-  file      String?
-  line      Int?
-  cwe       String?
-  detectedAt DateTime @default(now())
-}
-
-model ThreatEvent {
-  id        String   @id @default(cuid())
-  type      String
-  sourceIp  String
-  country   String
-  target    String
-  severity  String
-  blocked   Boolean  @default(true)
-  payload   String?
-  timestamp DateTime @default(now())
-}
-
-model SecretFinding {
-  id        String   @id @default(cuid())
-  type      String
-  provider  String
-  file      String
-  line      Int
-  severity  String
-  maskedValue String
-  rotated   Boolean  @default(false)
-  detectedAt DateTime @default(now())
-}
-
-model AgentRun {
-  id        String   @id @default(cuid())
-  agentId   String
-  status    String
-  action    String
-  detail    String
-  createdAt DateTime @default(now())
-}
-
-model AuditLog {
-  id        String   @id @default(cuid())
-  actor     String
-  action    String
-  resource  String
-  ip        String
-  result    String
-  timestamp DateTime @default(now())
-}
+// ============================================================
+// Tenancy & Identity
+// ============================================================
 
 model Tenant {
   id        String   @id @default(cuid())
   name      String
-  plan      String   @default("team")
+  slug      String   @unique
+  plan      String   @default("team") // free | team | business | enterprise
   region    String   @default("us-east-1")
   seats     Int      @default(10)
   createdAt DateTime @default(now())
+  users     User[]
+  projects  Project[]
+  apiKeys   ApiKey[]
 }
 
 model User {
+  id         String    @id @default(cuid())
+  email      String    @unique
+  name       String?
+  role       String    @default("developer") // owner | admin | analyst | developer | viewer
+  tenantId   String?
+  tenant     Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  mfa        Boolean   @default(false)
+  status     String    @default("active") // active | invited | suspended
+  lastActive DateTime?
+  createdAt  DateTime  @default(now())
+}
+
+model ApiKey {
   id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  role      String   @default("developer")
-  tenantId  String?
-  mfa       Boolean  @default(false)
-  status    String   @default("active")
-  lastActive DateTime? @default(now())
+  tenantId  String
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  label     String
+  keyHash   String   @unique // sha256 of the key; never store raw
+  prefix    String   // first 8 chars for display
+  lastUsed  DateTime?
   createdAt DateTime @default(now())
+  revokedAt DateTime?
+}
+
+// ============================================================
+// Projects & Scans
+// ============================================================
+
+model Project {
+  id        String         @id @default(cuid())
+  tenantId  String
+  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  name      String
+  slug      String         @unique
+  repo      String?
+  language  String         @default("typescript")
+  score     Int            @default(0)
+  createdAt DateTime       @default(now())
+  scans     Scan[]
+  vulns     Vulnerability[]
+  secrets   SecretFinding[]
+}
+
+model Scan {
+  id         String    @id @default(cuid())
+  projectId  String
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type       String    // review | pentest | secret | dependency
+  status     String    @default("running") // running | complete | failed
+  score      Int       @default(0)
+  findings   Int       @default(0)
+  reportJson String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+}
+
+model Vulnerability {
+  id         String   @id @default(cuid())
+  projectId  String
+  project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  title      String
+  category   String   // sqli | xss | ssrf | csrf | rce | secret-leak | insecure-dep | misconfig | auth | crypto
+  severity   String   // critical | high | medium | low | info
+  cvss       Float    @default(0)
+  status     String   @default("open") // open | patching | resolved | accepted
+  file       String?
+  line       Int?
+  cwe        String?
+  rule       String? // the engine rule id that detected it
+  confidence Int      @default(100)
+  detectedAt DateTime @default(now())
+}
+
+// ============================================================
+// Runtime Threat Intelligence
+// ============================================================
+
+model ThreatEvent {
+  id          String   @id @default(cuid())
+  type        String   // sqli | xss | bruteforce | ddos | path-traversal | bot | csrf | rce | scanning | rate-limit
+  sourceIp    String
+  country     String?
+  countryCode String?
+  lat         Float?
+  lng         Float?
+  asn         String?
+  target      String
+  severity    String
+  blocked     Boolean  @default(true)
+  payload     String?
+  rule        String? // the engine rule that triggered
+  userAgent   String?
+  timestamp   DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([sourceIp])
+  @@index([type])
+}
+
+model IpBlocklist {
+  id        String   @id @default(cuid())
+  ip        String   @unique
+  reason    String
+  rule      String?
+  blockedBy String? // agent id or "system" or user email
+  createdAt DateTime @default(now())
+  expiresAt DateTime?
+}
+
+// ============================================================
+// Secret Detection
+// ============================================================
+
+model SecretFinding {
+  id          String   @id @default(cuid())
+  projectId   String?
+  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type        String   // aws | gcp | azure | github | stripe | private-key | jwt | database-url | api-key | token
+  provider    String
+  value       String   // masked/redacted representation
+  rawHash     String?  // sha256 of the actual secret for dedup
+  file        String
+  line        Int
+  severity    String
+  rule        String
+  rotated     Boolean  @default(false)
+  detectedAt  DateTime @default(now())
+}
+
+// ============================================================
+// AI Security Agents
+// ============================================================
+
+model AgentRun {
+  id        String   @id @default(cuid())
+  agentId   String   // threat-hunter | patch-generator | dependency-monitor | compliance-auditor | incident-response
+  status    String   // queued | running | success | failed
+  action    String
+  detail    String
+  target    String?  // ip / vuln id / dep name
+  result    String?
+  createdAt DateTime @default(now())
+
+  @@index([agentId])
+  @@index([createdAt])
+}
+
+// ============================================================
+// Audit & Compliance
+// ============================================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  actor     String   // user email or agent id or "system"
+  actorType String   @default("user") // user | agent | system
+  action    String
+  resource  String
+  ip        String?
+  result    String   // success | denied | error
+  metadata  String?  // JSON string
+  timestamp DateTime @default(now())
+
+  @@index([timestamp])
+  @@index([actor])
+}
+
+// ============================================================
+// Configuration & Rules
+// ============================================================
+
+model SecurityRule {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  category  String   // headers | injection | auth | rate-limit | bot | session
+  enabled   Boolean  @default(true)
+  config    String   // JSON string of rule-specific params
+  updatedAt DateTime @updatedAt
+}
+
+model SdkConfig {
+  id        String   @id @default(cuid())
+  tenantId  String   @unique
+  features  String   // JSON string of enabled SDK features + params
+  updatedAt DateTime @updatedAt
+}
+
+// ============================================================
+// Dependency & Advisory intelligence
+// ============================================================
+
+model DependencyCache {
+  id        String   @id @default(cuid())
+  name      String
+  version   String
+  latest    String?
+  license   String?
+  updatedAt DateTime @default(now())
+
+  @@unique([name, version])
+}
+
+model Advisory {
+  id        String   @id @default(cuid())
+  ghsaId    String?  @unique // GitHub Security Advisory ID
+  cveId     String?
+  package   String
+  severity  String
+  vulnerableRange String // semver range, e.g. "<4.17.21"
+  fixedVersion   String?
+  summary   String
+  updatedAt DateTime @default(now())
+
+  @@index([package])
 }

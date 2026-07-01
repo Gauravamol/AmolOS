@@ -244,20 +244,41 @@ export function SecurityAgents() {
   );
 
   const handleAction = useCallback(
-    (action: AgentAction, sourceAgent: SecurityAgent) => {
-      toast.success(`Action queued: ${action.label}`, {
-        description: sourceAgent.name
-          ? `${sourceAgent.name} will execute after human approval.`
-          : undefined,
-      });
-      appendMessage(sourceAgent.id, {
-        id: nextId("sys"),
-        role: "system",
-        content: `✓ Action queued → ${action.label}${
-          action.target ? ` (target: ${action.target})` : ""
-        }. Awaiting human approval.`,
-        timestamp: Date.now(),
-      });
+    async (action: AgentAction, sourceAgent: SecurityAgent) => {
+      // Dispatch the action to the REAL agent action endpoint.
+      try {
+        const res = await fetch("/api/agents/action", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            agentId: sourceAgent.id,
+            action: action.type,
+            target: action.target,
+          }),
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          toast.success(`Action executed: ${action.label}`, {
+            description: data.detail || `${sourceAgent.name} completed the action.`,
+          });
+          appendMessage(sourceAgent.id, {
+            id: nextId("sys"),
+            role: "system",
+            content: `✓ Executed → ${action.label}${action.target ? ` (target: ${action.target})` : ""}. ${data.detail || ""}`,
+            timestamp: Date.now(),
+          });
+        } else {
+          toast.error(`Action failed: ${action.label}`, { description: data.error || "Unknown error" });
+          appendMessage(sourceAgent.id, {
+            id: nextId("sys"),
+            role: "system",
+            content: `✗ Failed → ${action.label}: ${data.error || "unknown error"}`,
+            timestamp: Date.now(),
+          });
+        }
+      } catch (e) {
+        toast.error(`Action failed: ${action.label}`, { description: String(e) });
+      }
     },
     [appendMessage]
   );

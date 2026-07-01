@@ -1,0 +1,812 @@
+     1→"use client";
+     2→
+     3→import { useEffect, useState } from "react";
+     4→import { motion } from "framer-motion";
+     5→import {
+     6→  Area,
+     7→  AreaChart,
+     8→  Bar,
+     9→  BarChart,
+    10→  CartesianGrid,
+    11→  Cell,
+    12→  LabelList,
+    13→  ResponsiveContainer,
+    14→  Tooltip,
+    15→  XAxis,
+    16→  YAxis,
+    17→} from "recharts";
+    18→import {
+    19→  ShieldCheck,
+    20→  ShieldAlert,
+    21→  Bug,
+    22→  CheckCircle2,
+    23→  Activity,
+    24→  Play,
+    25→  Loader2,
+    26→  Cpu,
+    27→  Layers,
+    28→} from "lucide-react";
+    29→import {
+    30→  GlassCard,
+    31→  SectionHeader,
+    32→  StatTile,
+    33→  SeverityBadge,
+    34→  ScoreGauge,
+    35→  Pill,
+    36→  StatusDot,
+    37→} from "@/components/sentinelos/shared";
+    38→import {
+    39→  VULNERABILITIES,
+    40→  DEPENDENCIES,
+    41→  COMPLIANCE,
+    42→  AGENTS,
+    43→} from "@/lib/sentinelos/data";
+    44→import type {
+    45→  AttackTrend,
+    46→  ComplianceFramework,
+    47→  Severity,
+    48→  Vulnerability,
+    49→} from "@/lib/sentinelos/types";
+    50→import { useSentinel } from "@/lib/sentinelos/store";
+    51→import { cn } from "@/lib/utils";
+    52→
+    53→// ---------- palette (cyber) ----------
+    54→const CY = "#22e3ff";
+    55→const AM = "#ffb020";
+    56→const RD = "#ff3860";
+    57→const OR = "#ff7a3d";
+    58→const VL = "#8b5cff";
+    59→const EM = "#00ffa3";
+    60→
+    61→function scoreColorHex(s: number): string {
+    62→  if (s >= 90) return EM;
+    63→  if (s >= 80) return CY;
+    64→  if (s >= 70) return AM;
+    65→  return RD;
+    66→}
+    67→
+    68→function severityHex(s: Severity): string {
+    69→  switch (s) {
+    70→    case "critical":
+    71→      return RD;
+    72→    case "high":
+    73→      return OR;
+    74→    case "medium":
+    75→      return AM;
+    76→    case "low":
+    77→      return CY;
+    78→    case "info":
+    79→      return VL;
+    80→    default:
+    81→      return CY;
+    82→  }
+    83→}
+    84→
+    85→const BREAKDOWN: { label: string; score: number }[] = [
+    86→  { label: "Injection Defense", score: 92 },
+    87→  { label: "Auth & Session", score: 88 },
+    88→  { label: "Headers & Transport", score: 95 },
+    89→  { label: "Dependencies", score: 74 },
+    90→  { label: "Secrets", score: 90 },
+    91→  { label: "Compliance", score: 92 },
+    92→];
+    93→
+    94→function seedTrend(): AttackTrend[] {
+    95→  const now = Date.now();
+    96→  const base = [
+    97→    { blocked: 14200, allowed: 820, critical: 38 },
+    98→    { blocked: 15890, allowed: 760, critical: 41 },
+    99→    { blocked: 12450, allowed: 940, critical: 29 },
+   100→    { blocked: 18730, allowed: 1120, critical: 52 },
+   101→    { blocked: 16980, allowed: 690, critical: 34 },
+   102→    { blocked: 20110, allowed: 850, critical: 47 },
+   103→    { blocked: 19440, allowed: 770, critical: 39 },
+   104→  ];
+   105→  return base.map((b, i) => ({
+   106→    t: new Date(now - (6 - i) * 24 * 60 * 60 * 1000).toISOString(),
+   107→    blocked: b.blocked,
+   108→    allowed: b.allowed,
+   109→    critical: b.critical,
+   110→  }));
+   111→}
+   112→
+   113→function fmtDay(iso: string): string {
+   114→  return new Date(iso).toLocaleDateString("en-US", {
+   115→    weekday: "short",
+   116→    day: "numeric",
+   117→  });
+   118→}
+   119→
+   120→// ---------- chart tooltip (typed, glass) ----------
+   121→interface TooltipEntry {
+   122→  name?: string | number;
+   123→  value?: number | string;
+   124→  color?: string;
+   125→}
+   126→
+   127→function ChartTooltip({
+   128→  active,
+   129→  payload,
+   130→  label,
+   131→}: {
+   132→  active?: boolean;
+   133→  payload?: TooltipEntry[];
+   134→  label?: string | number;
+   135→}) {
+   136→  if (!active || !payload || payload.length === 0) return null;
+   137→  return (
+   138→    <div className="glass-strong rounded-lg px-3 py-2 text-xs shadow-xl">
+   139→      {label !== undefined && label !== "" && (
+   140→        <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   141→          {label}
+   142→        </p>
+   143→      )}
+   144→      <div className="space-y-1">
+   145→        {payload.map((p, i) => (
+   146→          <div key={i} className="flex items-center gap-2">
+   147→            <span
+   148→              className="h-2 w-2 rounded-full"
+   149→              style={{ background: p.color }}
+   150→            />
+   151→            <span className="text-muted-foreground capitalize">{p.name}</span>
+   152→            <span className="ml-auto font-mono font-semibold tabular-nums">
+   153→              {typeof p.value === "number" ? p.value.toLocaleString() : p.value}
+   154→            </span>
+   155→          </div>
+   156→        ))}
+   157→      </div>
+   158→    </div>
+   159→  );
+   160→}
+   161→
+   162→// ---------- breakdown bar ----------
+   163→function BreakdownBar({
+   164→  label,
+   165→  score,
+   166→  delay,
+   167→}: {
+   168→  label: string;
+   169→  score: number;
+   170→  delay: number;
+   171→}) {
+   172→  const color = scoreColorHex(score);
+   173→  return (
+   174→    <div className="space-y-1.5">
+   175→      <div className="flex items-center justify-between">
+   176→        <span className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   177→          {label}
+   178→        </span>
+   179→        <span
+   180→          className="font-mono text-xs font-semibold tabular-nums"
+   181→          style={{ color }}
+   182→        >
+   183→          {score}
+   184→        </span>
+   185→      </div>
+   186→      <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+   187→        <motion.div
+   188→          initial={{ width: 0 }}
+   189→          animate={{ width: `${score}%` }}
+   190→          transition={{ duration: 1, delay, ease: [0.22, 1, 0.36, 1] }}
+   191→          className="h-full rounded-full"
+   192→          style={{ background: color, boxShadow: `0 0 8px ${color}66` }}
+   193→        />
+   194→      </div>
+   195→    </div>
+   196→  );
+   197→}
+   198→
+   199→// ---------- vulnerability row ----------
+   200→const STATUS_TONE: Record<
+   201→  Vulnerability["status"],
+   202→  "emerald" | "amber" | "cyan" | "muted"
+   203→> = {
+   204→  open: "amber",
+   205→  patching: "cyan",
+   206→  resolved: "emerald",
+   207→  accepted: "muted",
+   208→};
+   209→const STATUS_LABEL: Record<Vulnerability["status"], string> = {
+   210→  open: "Open",
+   211→  patching: "Patching",
+   212→  resolved: "Resolved",
+   213→  accepted: "Accepted",
+   214→};
+   215→
+   216→function VulnRow({ v, index }: { v: Vulnerability; index: number }) {
+   217→  return (
+   218→    <motion.li
+   219→      initial={{ opacity: 0, x: -8 }}
+   220→      animate={{ opacity: 1, x: 0 }}
+   221→      transition={{ duration: 0.3, delay: 0.04 * Math.min(index, 8) }}
+   222→      className="group flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 transition-colors hover:bg-white/[0.04]"
+   223→    >
+   224→      <SeverityBadge severity={v.severity} />
+   225→      <div className="min-w-0 flex-1">
+   226→        <p className="truncate text-sm font-medium">{v.title}</p>
+   227→        <p className="truncate font-mono text-[11px] text-muted-foreground">
+   228→          {v.file}:{v.line}
+   229→        </p>
+   230→      </div>
+   231→      <div className="hidden shrink-0 items-center gap-2 sm:flex">
+   232→        <span className="font-mono text-[10px] text-muted-foreground">
+   233→          {v.cwe}
+   234→        </span>
+   235→        <Pill tone={STATUS_TONE[v.status]}>{STATUS_LABEL[v.status]}</Pill>
+   236→      </div>
+   237→      <Pill tone={STATUS_TONE[v.status]} className="shrink-0 sm:hidden">
+   238→        {STATUS_LABEL[v.status].slice(0, 4)}
+   239→      </Pill>
+   240→    </motion.li>
+   241→  );
+   242→}
+   243→
+   244→// ---------- compliance row ----------
+   245→function complianceTone(
+   246→  s: ComplianceFramework["status"]
+   247→): "emerald" | "amber" | "red" {
+   248→  if (s === "compliant") return "emerald";
+   249→  if (s === "warning") return "amber";
+   250→  return "red";
+   251→}
+   252→function complianceHex(s: ComplianceFramework["status"]): string {
+   253→  if (s === "compliant") return EM;
+   254→  if (s === "warning") return AM;
+   255→  return RD;
+   256→}
+   257→
+   258→function ComplianceRow({
+   259→  f,
+   260→  delay,
+   261→}: {
+   262→  f: ComplianceFramework;
+   263→  delay: number;
+   264→}) {
+   265→  const pct = Math.round((f.passed / f.controls) * 100);
+   266→  const color = complianceHex(f.status);
+   267→  return (
+   268→    <motion.div
+   269→      initial={{ opacity: 0, y: 6 }}
+   270→      animate={{ opacity: 1, y: 0 }}
+   271→      transition={{ duration: 0.35, delay }}
+   272→      className="space-y-2 rounded-lg p-3 ring-1 ring-white/5 transition hover:ring-white/10"
+   273→    >
+   274→      <div className="flex items-center justify-between gap-2">
+   275→        <div className="min-w-0">
+   276→          <p className="truncate text-sm font-medium">{f.name}</p>
+   277→          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   278→            {f.short}
+   279→          </p>
+   280→        </div>
+   281→        <Pill tone={complianceTone(f.status)}>{f.status}</Pill>
+   282→      </div>
+   283→      <div className="flex items-center gap-3">
+   284→        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/5">
+   285→          <motion.div
+   286→            initial={{ width: 0 }}
+   287→            animate={{ width: `${pct}%` }}
+   288→            transition={{
+   289→              duration: 1,
+   290→              delay: delay + 0.1,
+   291→              ease: [0.22, 1, 0.36, 1],
+   292→            }}
+   293→            className="h-full rounded-full"
+   294→            style={{ background: color, boxShadow: `0 0 6px ${color}55` }}
+   295→          />
+   296→        </div>
+   297→        <span className="font-mono text-xs tabular-nums text-muted-foreground">
+   298→          {f.passed}/{f.controls}
+   299→        </span>
+   300→      </div>
+   301→      <div className="flex items-center justify-between font-mono text-[10px] text-muted-foreground">
+   302→        <span>{pct}% passed</span>
+   303→        <span>
+   304→          next audit{" "}
+   305→          <span className="text-foreground/80">{f.nextAudit}</span>
+   306→        </span>
+   307→      </div>
+   308→    </motion.div>
+   309→  );
+   310→}
+   311→
+   312→// ---------- agent tile ----------
+   313→type AgentLike = (typeof AGENTS)[number];
+   314→
+   315→function AgentTile({ agent, index }: { agent: AgentLike; index: number }) {
+   316→  return (
+   317→    <motion.div
+   318→      initial={{ opacity: 0, y: 8 }}
+   319→      animate={{ opacity: 1, y: 0 }}
+   320→      transition={{ duration: 0.35, delay: 0.05 * index }}
+   321→      className="relative overflow-hidden rounded-xl bg-white/[0.03] p-4 ring-1 ring-white/5 transition hover:ring-cyan-500/30"
+   322→    >
+   323→      <div className="flex items-start gap-3">
+   324→        <div
+   325→          className={cn(
+   326→            "relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br font-mono text-sm font-bold text-black/85 ring-2 ring-white/10",
+   327→            agent.avatar
+   328→          )}
+   329→        >
+   330→          {agent.name[0]}
+   331→        </div>
+   332→        <div className="min-w-0 flex-1">
+   333→          <div className="flex items-center gap-1.5">
+   334→            <p className="truncate text-sm font-semibold">{agent.name}</p>
+   335→            <StatusDot status={agent.status} />
+   336→          </div>
+   337→          <p className="truncate font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   338→            {agent.role}
+   339→          </p>
+   340→        </div>
+   341→      </div>
+   342→      <div className="mt-3 flex items-center justify-between border-t border-white/5 pt-3">
+   343→        <div>
+   344→          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   345→            Tasks today
+   346→          </p>
+   347→          <p className="font-mono text-lg font-bold tabular-nums">
+   348→            {agent.tasksToday}
+   349→          </p>
+   350→        </div>
+   351→        <div className="text-right">
+   352→          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   353→            Mitigated
+   354→          </p>
+   355→          <p className="font-mono text-lg font-bold tabular-nums accent-emerald">
+   356→            {agent.threatsMitigated}
+   357→          </p>
+   358→        </div>
+   359→      </div>
+   360→    </motion.div>
+   361→  );
+   362→}
+   363→
+   364→// ---------- main module ----------
+   365→export function DashboardOverview() {
+   366→  const setGlobalMetrics = useSentinel((s) => s.setGlobalMetrics);
+   367→  const [activeThreats, setActiveThreats] = useState<number>(12);
+   368→  const [trend, setTrend] = useState<AttackTrend[]>(seedTrend);
+   369→  const [scanning, setScanning] = useState<boolean>(false);
+   370→
+   371→  // live: active threats random walk (subtle, every ~4.5s)
+   372→  useEffect(() => {
+   373→    const id = window.setInterval(() => {
+   374→      setActiveThreats((prev) => {
+   375→        const delta = Math.floor(Math.random() * 5) - 2; // -2..+2
+   376→        return Math.max(3, Math.min(40, prev + delta));
+   377→      });
+   378→    }, 4500);
+   379→    return () => window.clearInterval(id);
+   380→  }, []);
+   381→
+   382→  // sync live count to global store so topbar reflects it
+   383→  useEffect(() => {
+   384→    setGlobalMetrics({ activeThreats });
+   385→  }, [activeThreats, setGlobalMetrics]);
+   386→
+   387→  // live: append a new risk-trend point periodically (keep 7 visible)
+   388→  useEffect(() => {
+   389→    const id = window.setInterval(() => {
+   390→      setTrend((prev) => {
+   391→        const last = prev[prev.length - 1];
+   392→        const next: AttackTrend = {
+   393→          t: new Date().toISOString(),
+   394→          blocked: Math.max(
+   395→            8000,
+   396→            last.blocked + Math.floor((Math.random() - 0.4) * 3000)
+   397→          ),
+   398→          allowed: Math.max(
+   399→            200,
+   400→            last.allowed + Math.floor((Math.random() - 0.5) * 300)
+   401→          ),
+   402→          critical: Math.max(
+   403→            5,
+   404→            last.critical + Math.floor((Math.random() - 0.5) * 15)
+   405→          ),
+   406→        };
+   407→        return [...prev.slice(1), next];
+   408→      });
+   409→    }, 9000);
+   410→    return () => window.clearInterval(id);
+   411→  }, []);
+   412→
+   413→  const runScan = () => {
+   414→    if (scanning) return;
+   415→    setScanning(true);
+   416→    window.setTimeout(() => setScanning(false), 2600);
+   417→  };
+   418→
+   419→  const chartData = trend.map((p) => ({ ...p, day: fmtDay(p.t) }));
+   420→
+   421→  return (
+   422→    <section
+   423→      className="space-y-6"
+   424→      aria-label="Security overview dashboard"
+   425→    >
+   426→      {/* 1. Header */}
+   427→      <SectionHeader
+   428→        kicker="SECURITY // COMMAND CENTER"
+   429→        title="Security Overview"
+   430→        description="Real-time posture across code, cloud, and runtime. Sentinel agents are continuously scanning, blocking, and patching."
+   431→        icon={Activity}
+   432→        action={
+   433→          <div className="flex items-center gap-2">
+   434→            <Pill tone="emerald">
+   435→              <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" />
+   436→              Live
+   437→            </Pill>
+   438→            <button
+   439→              onClick={runScan}
+   440→              disabled={scanning}
+   441→              aria-label="Run full security scan"
+   442→              className="cyber-frame group inline-flex items-center gap-2 rounded-lg bg-cyan-500/10 px-3.5 py-2 text-sm font-medium text-cyan-200 ring-1 ring-cyan-500/30 transition hover:bg-cyan-500/20 disabled:opacity-70"
+   443→            >
+   444→              {scanning ? (
+   445→                <Loader2 className="h-4 w-4 animate-spin" />
+   446→              ) : (
+   447→                <Play className="h-4 w-4" />
+   448→              )}
+   449→              {scanning ? "Scanning…" : "Run full scan"}
+   450→            </button>
+   451→          </div>
+   452→        }
+   453→      />
+   454→
+   455→      {/* 2. Stat tiles */}
+   456→      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+   457→        <StatTile
+   458→          label="Security Score"
+   459→          value={87}
+   460→          delta={{ value: "+3", positive: true }}
+   461→          icon={ShieldCheck}
+   462→          accent="emerald"
+   463→          sub="Posture A+"
+   464→        />
+   465→        <StatTile
+   466→          label="Active Threats"
+   467→          value={activeThreats}
+   468→          delta={{ value: "-4", positive: true }}
+   469→          icon={ShieldAlert}
+   470→          accent="red"
+   471→          sub="Live · auto-mitigating"
+   472→        />
+   473→        <StatTile
+   474→          label="Open Vulnerabilities"
+   475→          value={8}
+   476→          delta={{ value: "-2", positive: true }}
+   477→          icon={Bug}
+   478→          accent="amber"
+   479→          sub="3 critical"
+   480→        />
+   481→        <StatTile
+   482→          label="Compliance"
+   483→          value={
+   484→            <span>
+   485→              92<span className="text-xl">%</span>
+   486→            </span>
+   487→          }
+   488→          delta={{ value: "+1", positive: true }}
+   489→          icon={CheckCircle2}
+   490→          accent="cyan"
+   491→          sub="4 of 5 frameworks"
+   492→        />
+   493→      </div>
+   494→
+   495→      {/* 3. Main grid: score breakdown + active vulns */}
+   496→      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+   497→        {/* LEFT span-2 */}
+   498→        <GlassCard className="p-5 lg:col-span-2" delay={0.18}>
+   499→          <div className="flex items-center justify-between">
+   500→            <div>
+   501→              <h2 className="text-sm font-semibold tracking-tight">
+   502→                Security Score Breakdown
+   503→              </h2>
+   504→              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   505→                6 dimensions · weighted
+   506→              </p>
+   507→            </div>
+   508→            <Pill tone="emerald">Posture A+</Pill>
+   509→          </div>
+   510→
+   511→          {/* gauge + breakdown bars */}
+   512→          <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+   513→            <div className="flex shrink-0 items-center justify-center">
+   514→              <ScoreGauge score={87} size={160} />
+   515→            </div>
+   516→            <div className="w-full space-y-3">
+   517→              {BREAKDOWN.map((b, i) => (
+   518→                <BreakdownBar
+   519→                  key={b.label}
+   520→                  label={b.label}
+   521→                  score={b.score}
+   522→                  delay={0.3 + i * 0.08}
+   523→                />
+   524→              ))}
+   525→            </div>
+   526→          </div>
+   527→
+   528→          {/* risk trend */}
+   529→          <div className="mt-6 border-t border-white/5 pt-5">
+   530→            <div className="mb-3 flex items-center justify-between">
+   531→              <div>
+   532→                <h3 className="text-sm font-semibold tracking-tight">
+   533→                  Risk Trend
+   534→                </h3>
+   535→                <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   536→                  Blocked · allowed · critical · 7d
+   537→                </p>
+   538→              </div>
+   539→              <div className="hidden items-center gap-3 font-mono text-[10px] text-muted-foreground sm:flex">
+   540→                <span className="flex items-center gap-1.5">
+   541→                  <span className="h-2 w-2 rounded-full" style={{ background: CY }} />
+   542→                  Blocked
+   543→                </span>
+   544→                <span className="flex items-center gap-1.5">
+   545→                  <span className="h-2 w-2 rounded-full" style={{ background: AM }} />
+   546→                  Allowed
+   547→                </span>
+   548→                <span className="flex items-center gap-1.5">
+   549→                  <span className="h-2 w-2 rounded-full" style={{ background: RD }} />
+   550→                  Critical
+   551→                </span>
+   552→              </div>
+   553→            </div>
+   554→            <div
+   555→              className="h-[200px] w-full"
+   556→              aria-label="Risk trend area chart, last 7 days"
+   557→              role="img"
+   558→            >
+   559→              <ResponsiveContainer width="100%" height="100%">
+   560→                <AreaChart
+   561→                  data={chartData}
+   562→                  margin={{ top: 4, right: 8, bottom: 0, left: -16 }}
+   563→                >
+   564→                  <defs>
+   565→                    <linearGradient id="g-blocked" x1="0" y1="0" x2="0" y2="1">
+   566→                      <stop offset="0%" stopColor={CY} stopOpacity={0.35} />
+   567→                      <stop offset="100%" stopColor={CY} stopOpacity={0} />
+   568→                    </linearGradient>
+   569→                    <linearGradient id="g-allowed" x1="0" y1="0" x2="0" y2="1">
+   570→                      <stop offset="0%" stopColor={AM} stopOpacity={0.3} />
+   571→                      <stop offset="100%" stopColor={AM} stopOpacity={0} />
+   572→                    </linearGradient>
+   573→                    <linearGradient id="g-critical" x1="0" y1="0" x2="0" y2="1">
+   574→                      <stop offset="0%" stopColor={RD} stopOpacity={0.35} />
+   575→                      <stop offset="100%" stopColor={RD} stopOpacity={0} />
+   576→                    </linearGradient>
+   577→                  </defs>
+   578→                  <CartesianGrid
+   579→                    strokeDasharray="3 3"
+   580→                    stroke="rgba(255,255,255,0.05)"
+   581→                    vertical={false}
+   582→                  />
+   583→                  <XAxis
+   584→                    dataKey="day"
+   585→                    tick={{
+   586→                      fill: "rgba(255,255,255,0.45)",
+   587→                      fontSize: 10,
+   588→                      fontFamily: "monospace",
+   589→                    }}
+   590→                    tickLine={false}
+   591→                    axisLine={false}
+   592→                  />
+   593→                  <YAxis
+   594→                    tick={{
+   595→                      fill: "rgba(255,255,255,0.45)",
+   596→                      fontSize: 10,
+   597→                      fontFamily: "monospace",
+   598→                    }}
+   599→                    tickLine={false}
+   600→                    axisLine={false}
+   601→                    width={48}
+   602→                    tickFormatter={(v: number) =>
+   603→                      v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+   604→                    }
+   605→                  />
+   606→                  <Tooltip
+   607→                    content={<ChartTooltip />}
+   608→                    cursor={{
+   609→                      stroke: "rgba(34,227,255,0.2)",
+   610→                      strokeWidth: 1,
+   611→                    }}
+   612→                  />
+   613→                  <Area
+   614→                    type="monotone"
+   615→                    dataKey="blocked"
+   616→                    name="blocked"
+   617→                    stroke={CY}
+   618→                    strokeWidth={2}
+   619→                    fill="url(#g-blocked)"
+   620→                    isAnimationActive
+   621→                    animationDuration={600}
+   622→                  />
+   623→                  <Area
+   624→                    type="monotone"
+   625→                    dataKey="allowed"
+   626→                    name="allowed"
+   627→                    stroke={AM}
+   628→                    strokeWidth={1.5}
+   629→                    fill="url(#g-allowed)"
+   630→                    isAnimationActive
+   631→                    animationDuration={600}
+   632→                  />
+   633→                  <Area
+   634→                    type="monotone"
+   635→                    dataKey="critical"
+   636→                    name="critical"
+   637→                    stroke={RD}
+   638→                    strokeWidth={1.5}
+   639→                    fill="url(#g-critical)"
+   640→                    isAnimationActive
+   641→                    animationDuration={600}
+   642→                  />
+   643→                </AreaChart>
+   644→              </ResponsiveContainer>
+   645→            </div>
+   646→          </div>
+   647→        </GlassCard>
+   648→
+   649→        {/* RIGHT: active vulnerabilities */}
+   650→        <GlassCard className="flex flex-col p-5" delay={0.24}>
+   651→          <div className="flex items-center justify-between">
+   652→            <div>
+   653→              <h2 className="text-sm font-semibold tracking-tight">
+   654→                Active Vulnerabilities
+   655→              </h2>
+   656→              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   657→                {VULNERABILITIES.length} findings · 3 critical
+   658→              </p>
+   659→            </div>
+   660→            <Pill tone="amber">Triage</Pill>
+   661→          </div>
+   662→          <ul
+   663→            className="scrollbar-thin mt-3 max-h-[440px] flex-1 space-y-1 overflow-y-auto pr-1"
+   664→            aria-label="Active vulnerabilities list"
+   665→          >
+   666→            {VULNERABILITIES.map((v, i) => (
+   667→              <VulnRow key={v.id} v={v} index={i} />
+   668→            ))}
+   669→          </ul>
+   670→        </GlassCard>
+   671→      </div>
+   672→
+   673→      {/* 4. Second grid: dependency health + compliance status */}
+   674→      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+   675→        {/* dependency health */}
+   676→        <GlassCard className="p-5" delay={0.3}>
+   677→          <div className="flex items-center justify-between">
+   678→            <div>
+   679→              <h2 className="text-sm font-semibold tracking-tight">
+   680→                Dependency Health
+   681→              </h2>
+   682→              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   683→                {DEPENDENCIES.length} packages · 5 with advisories
+   684→              </p>
+   685→            </div>
+   686→            <Pill tone="cyan">
+   687→              <Layers className="h-3 w-3" />
+   688→              SCA
+   689→            </Pill>
+   690→          </div>
+   691→          <div
+   692→            className="mt-4 h-[280px] w-full"
+   693→            aria-label="Dependency vulnerability counts"
+   694→            role="img"
+   695→          >
+   696→            <ResponsiveContainer width="100%" height="100%">
+   697→              <BarChart
+   698→                layout="vertical"
+   699→                data={DEPENDENCIES}
+   700→                margin={{ top: 0, right: 24, bottom: 0, left: 8 }}
+   701→              >
+   702→                <CartesianGrid
+   703→                  strokeDasharray="3 3"
+   704→                  stroke="rgba(255,255,255,0.05)"
+   705→                  horizontal={false}
+   706→                />
+   707→                <XAxis
+   708→                  type="number"
+   709→                  tick={{
+   710→                    fill: "rgba(255,255,255,0.45)",
+   711→                    fontSize: 10,
+   712→                    fontFamily: "monospace",
+   713→                  }}
+   714→                  tickLine={false}
+   715→                  axisLine={false}
+   716→                  allowDecimals={false}
+   717→                />
+   718→                <YAxis
+   719→                  type="category"
+   720→                  dataKey="name"
+   721→                  tick={{
+   722→                    fill: "rgba(255,255,255,0.7)",
+   723→                    fontSize: 11,
+   724→                    fontFamily: "monospace",
+   725→                  }}
+   726→                  tickLine={false}
+   727→                  axisLine={false}
+   728→                  width={88}
+   729→                />
+   730→                <Tooltip
+   731→                  content={<ChartTooltip />}
+   732→                  cursor={{ fill: "rgba(255,255,255,0.04)" }}
+   733→                />
+   734→                <Bar
+   735→                  dataKey="vulns"
+   736→                  name="vulns"
+   737→                  radius={[0, 4, 4, 0]}
+   738→                  barSize={14}
+   739→                >
+   740→                  {DEPENDENCIES.map((d, i) => (
+   741→                    <Cell
+   742→                      key={i}
+   743→                      fill={
+   744→                        d.vulns === 0
+   745→                          ? "rgba(255,255,255,0.12)"
+   746→                          : severityHex(d.severity)
+   747→                      }
+   748→                    />
+   749→                  ))}
+   750→                  <LabelList
+   751→                    dataKey="vulns"
+   752→                    position="right"
+   753→                    fill="rgba(255,255,255,0.55)"
+   754→                    fontSize={10}
+   755→                    fontFamily="monospace"
+   756→                  />
+   757→                </Bar>
+   758→              </BarChart>
+   759→            </ResponsiveContainer>
+   760→          </div>
+   761→        </GlassCard>
+   762→
+   763→        {/* compliance status */}
+   764→        <GlassCard className="p-5" delay={0.34}>
+   765→          <div className="flex items-center justify-between">
+   766→            <div>
+   767→              <h2 className="text-sm font-semibold tracking-tight">
+   768→                Compliance Status
+   769→              </h2>
+   770→              <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   771→                5 frameworks · 624/665 controls
+   772→              </p>
+   773→            </div>
+   774→            <Pill tone="emerald">
+   775→              <CheckCircle2 className="h-3 w-3" />
+   776→              94%
+   777→            </Pill>
+   778→          </div>
+   779→          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+   780→            {COMPLIANCE.map((f, i) => (
+   781→              <ComplianceRow key={f.id} f={f} delay={0.4 + i * 0.06} />
+   782→            ))}
+   783→          </div>
+   784→        </GlassCard>
+   785→      </div>
+   786→
+   787→      {/* 5. Agent activity fleet strip */}
+   788→      <GlassCard className="p-5" delay={0.4}>
+   789→        <div className="flex items-center justify-between">
+   790→          <div>
+   791→            <h2 className="text-sm font-semibold tracking-tight">
+   792→              Agent Activity
+   793→            </h2>
+   794→            <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   795→              5 AI agents · fleet status
+   796→            </p>
+   797→          </div>
+   798→          <Pill tone="magenta">
+   799→            <Cpu className="h-3 w-3" />
+   800→            Autonomous
+   801→          </Pill>
+   802→        </div>
+   803→        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+   804→          {AGENTS.map((a, i) => (
+   805→            <AgentTile key={a.id} agent={a} index={i} />
+   806→          ))}
+   807→        </div>
+   808→      </GlassCard>
+   809→    </section>
+   810→  );
+   811→}
+   812→

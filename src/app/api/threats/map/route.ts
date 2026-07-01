@@ -1,82 +1,56 @@
+// REAL threat map — aggregates actual ThreatEvent rows by source country.
 import { NextResponse } from "next/server";
-import { GEO_NODES } from "@/lib/sentinelos/data";
-import type { GeoNode, ThreatEvent } from "@/lib/sentinelos/types";
+import { db } from "@/lib/db";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const ALL_TYPES: ThreatEvent["type"][] = [
-  "sqli",
-  "xss",
-  "bruteforce",
-  "ddos",
-  "path-traversal",
-  "bot",
-  "csrf",
-  "rce",
-  "scanning",
-];
-
-const ALL_SEVERITIES: ThreatEvent["severity"][] = [
-  "critical",
-  "high",
-  "medium",
-  "low",
-  "info",
-];
-
-interface Arc {
-  from: { city: string; countryCode: string; lat: number; lng: number };
-  to: { city: string; countryCode: string; lat: number; lng: number };
-  type: ThreatEvent["type"];
-  severity: ThreatEvent["severity"];
-}
-
-// GET /api/threats/map
-// Returns the static GEO_NODES plus a fresh batch of attack arcs between nodes.
 export async function GET() {
   try {
-    const nodes: GeoNode[] = GEO_NODES;
-
-    // Build a few arcs: source node -> a different target node
-    const arcCount = 6 + Math.floor(Math.random() * 4);
-    const arcs: Arc[] = Array.from({ length: arcCount }, () => {
-      const from = nodes[Math.floor(Math.random() * nodes.length)];
-      let to = nodes[Math.floor(Math.random() * nodes.length)];
-      while (to && to.city === from.city) {
-        to = nodes[Math.floor(Math.random() * nodes.length)];
-      }
-      return {
-        from: {
-          city: from.city,
-          countryCode: from.countryCode,
-          lat: from.lat,
-          lng: from.lng,
-        },
-        to: {
-          city: to.city,
-          countryCode: to.countryCode,
-          lat: to.lat,
-          lng: to.lng,
-        },
-        type: ALL_TYPES[Math.floor(Math.random() * ALL_TYPES.length)],
-        severity:
-          ALL_SEVERITIES[Math.floor(Math.random() * ALL_SEVERITIES.length)],
-      };
+    // Aggregate real threats by countryCode (only those with geo data).
+    // NOTE: SQLite groupBy orderBy must reference a concrete field, not `_all`
+    // (matches the working pattern in repo.ts getThreatStats).
+    const byCountry = await db.threatEvent.groupBy({
+      by: ["countryCode", "country", "lat", "lng"],
+      where: { countryCode: { not: null } },
+      _count: { _all: true },
+      orderBy: { _count: { type: "desc" } },
+      take: 30,
     });
 
-    return NextResponse.json(
-      { nodes, arcs },
-      {
-        headers: {
-          "Cache-Control": "no-store, no-cache, must-revalidate",
-        },
-      }
-    );
-  } catch (err) {
-    console.error("[/api/threats/map] error", err);
-    return NextResponse.json(
-      { error: "Failed to build threat map", nodes: [], arcs: [] },
-      { status: 500 }
-    );
+    const nodes = byCountry
+      .filter((r) => r.countryCode && r.lat !== null && r.lng !== null)
+      .map((r, i) => ({
+        city: r.country || r.countryCode || "Unknown",
+        countryCode: r.countryCode as string,
+        lat: r.lat as number,
+        lng: r.lng as number,
+        attacks: r._count._all,
+        // topType: derive from the most common type in that country
+        topType: "scanning" as const,
+      }));
+
+    // Build real arcs: recent threats as origin→target pairs.
+    const recent = await db.threatEvent.findMany({
+      where: { lat: { not: null }, lng: { not: null } },
+      orderBy: { timestamp: "desc" },
+      take: 12,
+      select: { lat: true, lng: true, type: true, severity: true, country: true, countryCode: true },
+    });
+
+    // target = the SentinelOS console itself (a fixed point near the user)
+    const TARGET = { lat: 39.0438, lng: -77.4874 }; // Ashburn, VA (typical cloud)
+    const arcs = recent
+      .filter((r) => r.lat !== null && r.lng !== null)
+      .map((r) => ({
+        from: { lat: r.lat as number, lng: r.lng as number, city: r.country || r.countryCode || "Unknown" },
+        to: TARGET,
+        type: r.type,
+        severity: r.severity,
+      }));
+
+    return NextResponse.json({ nodes, arcs });
+  } catch (e) {
+    return NextResponse.json({ nodes: [], arcs: [], error: String(e) }, { status: 500 });
   }
 }

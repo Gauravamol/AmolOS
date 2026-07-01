@@ -44,9 +44,11 @@ export const useSentinel = create<SentinelState>((set) => ({
     set((s) => ({ booting: false, booted: true, activeModule: s.pendingModule ?? "overview", pendingModule: null })),
   exitToLanding: () => set({ booted: false, booting: false, pendingModule: null }),
 
-  securityScore: 87,
-  activeThreats: 12,
-  blockedToday: 184320,
+  // Global metrics — start at 0/neutral (honest empty state).
+  // Populated from the real /api/dashboard/metrics response.
+  securityScore: 0,
+  activeThreats: 0,
+  blockedToday: 0,
   setGlobalMetrics: (m) =>
     set((s) => ({
       securityScore: m.securityScore ?? s.securityScore,

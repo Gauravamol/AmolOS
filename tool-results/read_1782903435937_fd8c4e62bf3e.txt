@@ -1,0 +1,797 @@
+     1→     1→"use client";
+     2→     2→
+     3→     3→import { useMemo, useState } from "react";
+     4→     4→import { motion } from "framer-motion";
+     5→     5→import { toast } from "sonner";
+     6→     6→import {
+     7→     7→  Building2, Users, ScrollText, ShieldCheck, KeyRound, Plus, UserPlus,
+     8→     8→  Search, Download, Check, X, Fingerprint, Crown, Globe, Lock, Clock,
+     9→     9→  FileCheck, AlertTriangle, Settings2, Server, ChevronRight, UserCog,
+    10→    10→} from "lucide-react";
+    11→    11→import {
+    12→    12→  Bar, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
+    13→    13→} from "recharts";
+    14→    14→import { Button } from "@/components/ui/button";
+    15→    15→import { Input } from "@/components/ui/input";
+    16→    16→import { Switch } from "@/components/ui/switch";
+    17→    17→import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+    18→    18→import {
+    19→    19→  Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
+    20→    20→} from "@/components/ui/table";
+    21→    21→import {
+    22→    22→  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+    23→    23→  DialogFooter, DialogTrigger,
+    24→    24→} from "@/components/ui/dialog";
+    25→    25→import {
+    26→    26→  Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
+    27→    27→} from "@/components/ui/select";
+    28→    28→import { Label } from "@/components/ui/label";
+    29→    29→import { GlassCard, SectionHeader, Pill, ScoreGauge } from "@/components/sentinelos/shared";
+    30→    30→import { TENANTS, TEAM, COMPLIANCE, AUDIT_LOGS } from "@/lib/sentinelos/data";
+    31→    31→import type { Tenant, TeamMember, ComplianceFramework, AuditLog } from "@/lib/sentinelos/types";
+    32→    32→import { cn } from "@/lib/utils";
+    33→    33→
+    34→    34→/* ---------- shared lookups ---------- */
+    35→    35→type Tone = "cyan" | "magenta" | "emerald" | "amber" | "red" | "violet" | "muted";
+    36→    36→
+    37→    37→const PLAN_TONE: Record<Tenant["plan"], Tone> = {
+    38→    38→  free: "muted", team: "cyan", business: "violet", enterprise: "emerald",
+    39→    39→};
+    40→    40→const ROLE_TONE: Record<TeamMember["role"], Tone> = {
+    41→    41→  owner: "amber", admin: "magenta", analyst: "cyan", developer: "violet", viewer: "muted",
+    42→    42→};
+    43→    43→const STATUS_TONE: Record<TeamMember["status"], Tone> = {
+    44→    44→  active: "emerald", invited: "amber", suspended: "red",
+    45→    45→};
+    46→    46→const COMPLIANCE_TONE: Record<ComplianceFramework["status"], Tone> = {
+    47→    47→  compliant: "emerald", warning: "amber", "non-compliant": "red",
+    48→    48→};
+    49→    49→
+    50→    50→const scoreClass = (s: number) =>
+    51→    51→  s >= 90 ? "accent-emerald" : s >= 80 ? "accent-cyan" : s >= 70 ? "accent-amber" : "accent-red";
+    52→    52→
+    53→    53→const initials = (name: string) =>
+    54→    54→  name.split(" ").map((n) => n[0]).slice(0, 2).join("").toUpperCase();
+    55→    55→
+    56→    56→const fmtTime = (ts: number) =>
+    57→    57→  new Date(ts).toLocaleString("en-US", {
+    58→    58→    month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    59→    59→  });
+    60→    60→
+    61→    61→/* ---------- RBAC matrix ---------- */
+    62→    62→const RBAC_PERMISSIONS = ["read", "write", "deploy", "manage", "admin"] as const;
+    63→    63→const RBAC_MATRIX: Record<TeamMember["role"], Record<string, boolean>> = {
+    64→    64→  owner:     { read: true, write: true, deploy: true, manage: true, admin: true },
+    65→    65→  admin:     { read: true, write: true, deploy: true, manage: true, admin: false },
+    66→    66→  analyst:   { read: true, write: true, deploy: false, manage: false, admin: false },
+    67→    67→  developer: { read: true, write: true, deploy: true, manage: false, admin: false },
+    68→    68→  viewer:    { read: true, write: false, deploy: false, manage: false, admin: false },
+    69→    69→};
+    70→    70→
+    71→    71→/* ---------- SSO providers ---------- */
+    72→    72→const SSO_PROVIDERS = [
+    73→    73→  { id: "saml", name: "SAML 2.0", desc: "Enterprise SSO via identity provider metadata.", status: "connected", icon: KeyRound },
+    74→    74→  { id: "oidc", name: "OIDC", desc: "OpenID Connect for modern auth flows.", status: "connected", icon: Lock },
+    75→    75→  { id: "google", name: "Google Workspace", desc: "Domain-restricted Google sign-in.", status: "connected", icon: Globe },
+    76→    76→  { id: "entra", name: "Microsoft Entra", desc: "Azure AD / Entra ID federation.", status: "available", icon: Building2 },
+    77→    77→  { id: "okta", name: "Okta", desc: "Okta Workforce Identity integration.", status: "available", icon: ShieldCheck },
+    78→    78→] as const;
+    79→    79→
+    80→    80→const ENTERPRISE_TABS = [
+    81→    81→  { id: "tenants", label: "Tenants", icon: Building2 },
+    82→    82→  { id: "team", label: "Team & RBAC", icon: Users },
+    83→    83→  { id: "audit", label: "Audit Logs", icon: ScrollText },
+    84→    84→  { id: "compliance", label: "Compliance", icon: FileCheck },
+    85→    85→  { id: "sso", label: "SSO", icon: KeyRound },
+    86→    86→] as const;
+    87→    87→
+    88→    88→/* =====================================================================
+    89→    89→   Enterprise — main export
+    90→    90→   ===================================================================== */
+    91→    91→export function Enterprise() {
+    92→    92→  return (
+    93→    93→    <section className="space-y-6">
+    94→    94→      <SectionHeader
+    95→    95→        kicker="ENTERPRISE // CONTROL PLANE"
+    96→    96→        title="Enterprise"
+    97→    97→        description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running SentinelOS across the org."
+    98→    98→        icon={Building2}
+    99→    99→      />
+   100→   100→
+   101→   101→      <Tabs defaultValue="tenants" className="w-full">
+   102→   102→        <TabsList className="h-9 flex-wrap">
+   103→   103→          {ENTERPRISE_TABS.map((t) => (
+   104→   104→            <TabsTrigger key={t.id} value={t.id} className="font-mono text-xs">
+   105→   105→              <t.icon className="h-3.5 w-3.5" />
+   106→   106→              {t.label}
+   107→   107→            </TabsTrigger>
+   108→   108→          ))}
+   109→   109→        </TabsList>
+   110→   110→
+   111→   111→        <TabsContent value="tenants"><TenantsTab /></TabsContent>
+   112→   112→        <TabsContent value="team"><TeamTab /></TabsContent>
+   113→   113→        <TabsContent value="audit"><AuditTab /></TabsContent>
+   114→   114→        <TabsContent value="compliance"><ComplianceTab /></TabsContent>
+   115→   115→        <TabsContent value="sso"><SsoTab /></TabsContent>
+   116→   116→      </Tabs>
+   117→   117→    </section>
+   118→   118→  );
+   119→   119→}
+   120→   120→
+   121→   121→/* ---------- tab transition wrapper ---------- */
+   122→   122→function TabPanel({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
+   123→   123→  return (
+   124→   124→    <motion.div
+   125→   125→      initial={{ opacity: 0, y: 8 }}
+   126→   126→      animate={{ opacity: 1, y: 0 }}
+   127→   127→      transition={{ duration: 0.28, delay, ease: [0.22, 1, 0.36, 1] }}
+   128→   128→    >
+   129→   129→      {children}
+   130→   130→    </motion.div>
+   131→   131→  );
+   132→   132→}
+   133→   133→
+   134→   134→/* =====================================================================
+   135→   135→   1. Tenants
+   136→   136→   ===================================================================== */
+   137→   137→function TenantsTab() {
+   138→   138→  const newTenant = () =>
+   139→   139→    toast.success("Provisioning new tenant", {
+   140→   140→      description: "Isolated region + RBAC scope will be ready in ~30s.",
+   141→   141→    });
+   142→   142→
+   143→   143→  const totals = useMemo(() => ({
+   144→   144→    seats: TENANTS.reduce((a, t) => a + t.seats, 0),
+   145→   145→    used: TENANTS.reduce((a, t) => a + t.usedSeats, 0),
+   146→   146→    projects: TENANTS.reduce((a, t) => a + t.projects, 0),
+   147→   147→    avg: Math.round(TENANTS.reduce((a, t) => a + t.score, 0) / TENANTS.length),
+   148→   148→  }), []);
+   149→   149→
+   150→   150→  return (
+   151→   151→    <TabPanel>
+   152→   152→      <div className="space-y-4">
+   153→   153→        {/* quick stats */}
+   154→   154→        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+   155→   155→          {[
+   156→   156→            { l: "Tenants", v: TENANTS.length, c: "accent-cyan" },
+   157→   157→            { l: "Seats used", v: `${totals.used}/${totals.seats}`, c: "accent-emerald" },
+   158→   158→            { l: "Projects", v: totals.projects, c: "accent-violet" },
+   159→   159→            { l: "Avg score", v: totals.avg, c: totals.avg >= 85 ? "accent-emerald" : "accent-amber" },
+   160→   160→          ].map((s) => (
+   161→   161→            <GlassCard key={s.l} className="p-4" hover={false}>
+   162→   162→              <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{s.l}</p>
+   163→   163→              <p className={cn("mt-1 font-mono text-2xl font-bold tabular-nums", s.c)}>{s.v}</p>
+   164→   164→            </GlassCard>
+   165→   165→          ))}
+   166→   166→        </div>
+   167→   167→
+   168→   168→        <GlassCard hover={false} className="p-0">
+   169→   169→          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
+   170→   170→            <div className="flex items-center gap-2">
+   171→   171→              <Building2 className="h-4 w-4 accent-cyan" />
+   172→   172→              <span className="font-mono text-xs text-muted-foreground">TENANTS · {TENANTS.length}</span>
+   173→   173→            </div>
+   174→   174→            <Button onClick={newTenant} size="sm" className="font-mono text-xs">
+   175→   175→              <Plus className="h-3.5 w-3.5" /> New tenant
+   176→   176→            </Button>
+   177→   177→          </div>
+   178→   178→          <div className="overflow-x-auto scrollbar-thin">
+   179→   179→            <Table>
+   180→   180→              <TableHeader>
+   181→   181→                <TableRow className="border-white/5 hover:bg-transparent">
+   182→   182→                  <TableHead className="pl-4 text-muted-foreground">Tenant</TableHead>
+   183→   183→                  <TableHead className="text-muted-foreground">Plan</TableHead>
+   184→   184→                  <TableHead className="text-muted-foreground">Seats</TableHead>
+   185→   185→                  <TableHead className="text-muted-foreground">Projects</TableHead>
+   186→   186→                  <TableHead className="text-muted-foreground">Score</TableHead>
+   187→   187→                  <TableHead className="pr-4 text-muted-foreground">Region</TableHead>
+   188→   188→                </TableRow>
+   189→   189→              </TableHeader>
+   190→   190→              <TableBody>
+   191→   191→                {TENANTS.map((t) => {
+   192→   192→                  const pct = Math.round((t.usedSeats / t.seats) * 100);
+   193→   193→                  return (
+   194→   194→                    <TableRow key={t.id} className="border-white/5">
+   195→   195→                      <TableCell className="pl-4">
+   196→   196→                        <div className="flex items-center gap-3">
+   197→   197→                          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400/20 to-fuchsia-500/20 font-mono text-xs font-bold ring-1 ring-white/10">
+   198→   198→                            {initials(t.name)}
+   199→   199→                          </div>
+   200→   200→                          <div>
+   201→   201→                            <p className="text-sm font-medium">{t.name}</p>
+   202→   202→                            <p className="font-mono text-[10px] text-muted-foreground">{t.id}</p>
+   203→   203→                          </div>
+   204→   204→                        </div>
+   205→   205→                      </TableCell>
+   206→   206→                      <TableCell>
+   207→   207→                        <Pill tone={PLAN_TONE[t.plan]}>{t.plan}</Pill>
+   208→   208→                      </TableCell>
+   209→   209→                      <TableCell>
+   210→   210→                        <div className="flex w-32 flex-col gap-1">
+   211→   211→                          <span className="font-mono text-xs tabular-nums">
+   212→   212→                            <span className="text-foreground">{t.usedSeats}</span>
+   213→   213→                            <span className="text-muted-foreground"> / {t.seats}</span>
+   214→   214→                          </span>
+   215→   215→                          <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+   216→   216→                            <div
+   217→   217→                              className={cn(
+   218→   218→                                "h-full rounded-full",
+   219→   219→                                pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-amber-400" : "bg-emerald-400"
+   220→   220→                              )}
+   221→   221→                              style={{ width: `${pct}%` }}
+   222→   222→                            />
+   223→   223→                          </div>
+   224→   224→                        </div>
+   225→   225→                      </TableCell>
+   226→   226→                      <TableCell className="font-mono text-sm tabular-nums">{t.projects}</TableCell>
+   227→   227→                      <TableCell>
+   228→   228→                        <span className={cn("font-mono text-sm font-bold tabular-nums", scoreClass(t.score))}>
+   229→   229→                          {t.score}
+   230→   230→                        </span>
+   231→   231→                      </TableCell>
+   232→   232→                      <TableCell className="pr-4">
+   233→   233→                        <span className="font-mono text-xs text-muted-foreground">{t.region}</span>
+   234→   234→                      </TableCell>
+   235→   235→                    </TableRow>
+   236→   236→                  );
+   237→   237→                })}
+   238→   238→              </TableBody>
+   239→   239→            </Table>
+   240→   240→          </div>
+   241→   241→        </GlassCard>
+   242→   242→      </div>
+   243→   243→    </TabPanel>
+   244→   244→  );
+   245→   245→}
+   246→   246→
+   247→   247→/* =====================================================================
+   248→   248→   2. Team & RBAC
+   249→   249→   ===================================================================== */
+   250→   250→function TeamTab() {
+   251→   251→  const [inviteOpen, setInviteOpen] = useState(false);
+   252→   252→  const [email, setEmail] = useState("");
+   253→   253→  const [role, setRole] = useState<TeamMember["role"]>("developer");
+   254→   254→
+   255→   255→  const sendInvite = () => {
+   256→   256→    if (!email.includes("@")) {
+   257→   257→      toast.error("Enter a valid email address");
+   258→   258→      return;
+   259→   259→    }
+   260→   260→    toast.success("Invitation sent", {
+   261→   261→      description: `${email} invited as ${role}. They'll receive a magic link.`,
+   262→   262→    });
+   263→   263→    setEmail("");
+   264→   264→    setRole("developer");
+   265→   265→    setInviteOpen(false);
+   266→   266→  };
+   267→   267→
+   268→   268→  return (
+   269→   269→    <TabPanel>
+   270→   270→      <div className="space-y-4">
+   271→   271→        <GlassCard hover={false} className="p-0">
+   272→   272→          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
+   273→   273→            <div className="flex items-center gap-2">
+   274→   274→              <Users className="h-4 w-4 accent-magenta" />
+   275→   275→              <span className="font-mono text-xs text-muted-foreground">MEMBERS · {TEAM.length}</span>
+   276→   276→            </div>
+   277→   277→            <Dialog open={inviteOpen} onOpenChange={setInviteOpen}>
+   278→   278→              <DialogTrigger asChild>
+   279→   279→                <Button size="sm" className="font-mono text-xs">
+   280→   280→                  <UserPlus className="h-3.5 w-3.5" /> Invite member
+   281→   281→                </Button>
+   282→   282→              </DialogTrigger>
+   283→   283→              <DialogContent className="glass-strong">
+   284→   284→                <DialogHeader>
+   285→   285→                  <DialogTitle className="flex items-center gap-2">
+   286→   286→                    <UserPlus className="h-4 w-4 accent-cyan" /> Invite team member
+   287→   287→                  </DialogTitle>
+   288→   288→                  <DialogDescription>
+   289→   289→                    They&apos;ll receive a magic sign-in link and inherit the role you pick. You can change it later.
+   290→   290→                  </DialogDescription>
+   291→   291→                </DialogHeader>
+   292→   292→                <div className="space-y-4 py-2">
+   293→   293→                  <div className="space-y-2">
+   294→   294→                    <Label htmlFor="invite-email">Email address</Label>
+   295→   295→                    <Input
+   296→   296→                      id="invite-email"
+   297→   297→                      type="email"
+   298→   298→                      placeholder="agent.scully@acme.io"
+   299→   299→                      value={email}
+   300→   300→                      onChange={(e) => setEmail(e.target.value)}
+   301→   301→                      onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+   302→   302→                    />
+   303→   303→                  </div>
+   304→   304→                  <div className="space-y-2">
+   305→   305→                    <Label htmlFor="invite-role">Role</Label>
+   306→   306→                    <Select value={role} onValueChange={(v) => setRole(v as TeamMember["role"])}>
+   307→   307→                      <SelectTrigger id="invite-role" className="w-full">
+   308→   308→                        <SelectValue />
+   309→   309→                      </SelectTrigger>
+   310→   310→                      <SelectContent>
+   311→   311→                        <SelectItem value="owner">Owner — full control</SelectItem>
+   312→   312→                        <SelectItem value="admin">Admin — manage tenants & members</SelectItem>
+   313→   313→                        <SelectItem value="analyst">Analyst — read & triage threats</SelectItem>
+   314→   314→                        <SelectItem value="developer">Developer — ship & deploy</SelectItem>
+   315→   315→                        <SelectItem value="viewer">Viewer — read only</SelectItem>
+   316→   316→                      </SelectContent>
+   317→   317→                    </Select>
+   318→   318→                  </div>
+   319→   319→                </div>
+   320→   320→                <DialogFooter>
+   321→   321→                  <Button variant="ghost" onClick={() => setInviteOpen(false)}>Cancel</Button>
+   322→   322→                  <Button onClick={sendInvite}>
+   323→   323→                    <UserPlus className="h-4 w-4" /> Send invite
+   324→   324→                  </Button>
+   325→   325→                </DialogFooter>
+   326→   326→              </DialogContent>
+   327→   327→            </Dialog>
+   328→   328→          </div>
+   329→   329→          <div className="overflow-x-auto scrollbar-thin">
+   330→   330→            <Table>
+   331→   331→              <TableHeader>
+   332→   332→                <TableRow className="border-white/5 hover:bg-transparent">
+   333→   333→                  <TableHead className="pl-4 text-muted-foreground">Member</TableHead>
+   334→   334→                  <TableHead className="text-muted-foreground">Role</TableHead>
+   335→   335→                  <TableHead className="text-muted-foreground">Status</TableHead>
+   336→   336→                  <TableHead className="text-muted-foreground">MFA</TableHead>
+   337→   337→                  <TableHead className="pr-4 text-muted-foreground">Last active</TableHead>
+   338→   338→                </TableRow>
+   339→   339→              </TableHeader>
+   340→   340→              <TableBody>
+   341→   341→                {TEAM.map((m) => (
+   342→   342→                  <TableRow key={m.id} className="border-white/5">
+   343→   343→                    <TableCell className="pl-4">
+   344→   344→                      <div className="flex items-center gap-3">
+   345→   345→                        <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400/30 to-fuchsia-500/30 font-mono text-[11px] font-bold ring-1 ring-white/10">
+   346→   346→                          {initials(m.name)}
+   347→   347→                        </div>
+   348→   348→                        <div className="min-w-0">
+   349→   349→                          <p className="flex items-center gap-1.5 text-sm font-medium">
+   350→   350→                            {m.name}
+   351→   351→                            {m.role === "owner" && <Crown className="h-3 w-3 accent-amber" />}
+   352→   352→                          </p>
+   353→   353→                          <p className="truncate font-mono text-[10px] text-muted-foreground">{m.email}</p>
+   354→   354→                        </div>
+   355→   355→                      </div>
+   356→   356→                    </TableCell>
+   357→   357→                    <TableCell>
+   358→   358→                      <Pill tone={ROLE_TONE[m.role]}>{m.role}</Pill>
+   359→   359→                    </TableCell>
+   360→   360→                    <TableCell>
+   361→   361→                      <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+   362→   362→                        <span
+   363→   363→                          className={cn(
+   364→   364→                            "inline-block h-1.5 w-1.5 rounded-full",
+   365→   365→                            m.status === "active" && "bg-emerald-400",
+   366→   366→                            m.status === "invited" && "bg-amber-400",
+   367→   367→                            m.status === "suspended" && "bg-red-400"
+   368→   368→                          )}
+   369→   369→                        />
+   370→   370→                        <span className={
+   371→   371→                          m.status === "active" ? "accent-emerald" :
+   372→   372→                          m.status === "invited" ? "accent-amber" : "accent-red"
+   373→   373→                        }>{m.status}</span>
+   374→   374→                      </span>
+   375→   375→                    </TableCell>
+   376→   376→                    <TableCell>
+   377→   377→                      {m.mfa ? (
+   378→   378→                        <span className="inline-flex items-center gap-1 font-mono text-xs accent-emerald">
+   379→   379→                          <Fingerprint className="h-3.5 w-3.5" /> on
+   380→   380→                        </span>
+   381→   381→                      ) : (
+   382→   382→                        <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+   383→   383→                          <X className="h-3.5 w-3.5" /> off
+   384→   384→                        </span>
+   385→   385→                      )}
+   386→   386→                    </TableCell>
+   387→   387→                    <TableCell className="pr-4 font-mono text-xs text-muted-foreground">{m.lastActive}</TableCell>
+   388→   388→                  </TableRow>
+   389→   389→                ))}
+   390→   390→              </TableBody>
+   391→   391→            </Table>
+   392→   392→          </div>
+   393→   393→        </GlassCard>
+   394→   394→
+   395→   395→        {/* RBAC matrix */}
+   396→   396→        <GlassCard hover={false} className="p-5">
+   397→   397→          <div className="flex items-center gap-2">
+   398→   398→            <UserCog className="h-4 w-4 accent-violet" />
+   399→   399→            <h3 className="text-sm font-semibold tracking-tight">Role-Based Access Control</h3>
+   400→   400→            <Pill tone="muted" className="ml-1">matrix</Pill>
+   401→   401→          </div>
+   402→   402→          <p className="mt-1 text-xs text-muted-foreground">
+   403→   403→            Permissions granted by role. Custom roles available on Enterprise plans.
+   404→   404→          </p>
+   405→   405→          <div className="mt-4 overflow-x-auto scrollbar-thin">
+   406→   406→            <Table>
+   407→   407→              <TableHeader>
+   408→   408→                <TableRow className="border-white/5 hover:bg-transparent">
+   409→   409→                  <TableHead className="text-muted-foreground">Role</TableHead>
+   410→   410→                  {RBAC_PERMISSIONS.map((p) => (
+   411→   411→                    <TableHead key={p} className="text-center font-mono text-[11px] uppercase text-muted-foreground">{p}</TableHead>
+   412→   412→                  ))}
+   413→   413→                </TableRow>
+   414→   414→              </TableHeader>
+   415→   415→              <TableBody>
+   416→   416→                {(Object.keys(RBAC_MATRIX) as TeamMember["role"][]).map((r) => (
+   417→   417→                  <TableRow key={r} className="border-white/5">
+   418→   418→                    <TableCell>
+   419→   419→                      <Pill tone={ROLE_TONE[r]}>{r}</Pill>
+   420→   420→                    </TableCell>
+   421→   421→                    {RBAC_PERMISSIONS.map((p) => {
+   422→   422→                      const allowed = RBAC_MATRIX[r][p];
+   423→   423→                      return (
+   424→   424→                        <TableCell key={p} className="text-center">
+   425→   425→                          {allowed ? (
+   426→   426→                            <Check className="mx-auto h-4 w-4 accent-emerald" />
+   427→   427→                          ) : (
+   428→   428→                            <X className="mx-auto h-4 w-4 text-muted-foreground/40" />
+   429→   429→                          )}
+   430→   430→                        </TableCell>
+   431→   431→                      );
+   432→   432→                    })}
+   433→   433→                  </TableRow>
+   434→   434→                ))}
+   435→   435→              </TableBody>
+   436→   436→            </Table>
+   437→   437→          </div>
+   438→   438→        </GlassCard>
+   439→   439→      </div>
+   440→   440→    </TabPanel>
+   441→   441→  );
+   442→   442→}
+   443→   443→
+   444→   444→/* =====================================================================
+   445→   445→   3. Audit Logs
+   446→   446→   ===================================================================== */
+   447→   447→function AuditTab() {
+   448→   448→  const [query, setQuery] = useState("");
+   449→   449→  const [resultFilter, setResultFilter] = useState<"all" | "success" | "denied" | "error">("all");
+   450→   450→
+   451→   451→  const filtered = useMemo(() => {
+   452→   452→    const q = query.trim().toLowerCase();
+   453→   453→    return AUDIT_LOGS.filter((l) => {
+   454→   454→      if (resultFilter !== "all" && l.result !== resultFilter) return false;
+   455→   455→      if (!q) return true;
+   456→   456→      return (
+   457→   457→        l.actor.toLowerCase().includes(q) ||
+   458→   458→        l.action.toLowerCase().includes(q) ||
+   459→   459→        l.resource.toLowerCase().includes(q) ||
+   460→   460→        l.ip.includes(q)
+   461→   461→      );
+   462→   462→    });
+   463→   463→  }, [query, resultFilter]);
+   464→   464→
+   465→   465→  const exportCsv = () =>
+   466→   466→    toast.success("Audit log exported", {
+   467→   467→      description: `${filtered.length} events → audit-${Date.now()}.csv`,
+   468→   468→    });
+   469→   469→
+   470→   470→  const resultMeta = (r: AuditLog["result"]) =>
+   471→   471→    r === "success"
+   472→   472→      ? { tone: "emerald" as Tone, label: "success" }
+   473→   473→      : r === "denied"
+   474→   474→      ? { tone: "red" as Tone, label: "denied" }
+   475→   475→      : { tone: "amber" as Tone, label: "error" };
+   476→   476→
+   477→   477→  return (
+   478→   478→    <TabPanel>
+   479→   479→      <GlassCard hover={false} className="p-0">
+   480→   480→        <div className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3">
+   481→   481→          <div className="flex items-center gap-2">
+   482→   482→            <ScrollText className="h-4 w-4 accent-cyan" />
+   483→   483→            <span className="font-mono text-xs text-muted-foreground">AUDIT · {filtered.length} / {AUDIT_LOGS.length}</span>
+   484→   484→          </div>
+   485→   485→          <div className="relative ml-auto flex-1 sm:max-w-xs">
+   486→   486→            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+   487→   487→            <Input
+   488→   488→              value={query}
+   489→   489→              onChange={(e) => setQuery(e.target.value)}
+   490→   490→              placeholder="Search actor, action, resource, IP…"
+   491→   491→              className="h-8 pl-8 font-mono text-xs"
+   492→   492→              aria-label="Search audit logs"
+   493→   493→            />
+   494→   494→          </div>
+   495→   495→          <Select value={resultFilter} onValueChange={(v) => setResultFilter(v as typeof resultFilter)}>
+   496→   496→            <SelectTrigger size="sm" className="h-8 w-28 font-mono text-xs" aria-label="Filter by result">
+   497→   497→              <SelectValue />
+   498→   498→            </SelectTrigger>
+   499→   499→            <SelectContent>
+   500→   500→              <SelectItem value="all">all</SelectItem>
+   501→   501→              <SelectItem value="success">success</SelectItem>
+   502→   502→              <SelectItem value="denied">denied</SelectItem>
+   503→   503→              <SelectItem value="error">error</SelectItem>
+   504→   504→            </SelectContent>
+   505→   505→          </Select>
+   506→   506→          <Button onClick={exportCsv} size="sm" variant="secondary" className="h-8 font-mono text-xs">
+   507→   507→            <Download className="h-3.5 w-3.5" /> Export CSV
+   508→   508→          </Button>
+   509→   509→        </div>
+   510→   510→
+   511→   511→        <div className="max-h-[520px] overflow-y-auto scrollbar-thin">
+   512→   512→          {filtered.length === 0 ? (
+   513→   513→            <div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
+   514→   514→              <Search className="h-6 w-6 text-muted-foreground/40" />
+   515→   515→              <p className="font-mono text-xs text-muted-foreground">No log entries match your search.</p>
+   516→   516→            </div>
+   517→   517→          ) : (
+   518→   518→            <ul className="divide-y divide-white/5">
+   519→   519→              {filtered.map((l) => {
+   520→   520→                const meta = resultMeta(l.result);
+   521→   521→                const isAgent = /\(agent\)/.test(l.actor);
+   522→   522→                const isSystem = l.actor === "unknown";
+   523→   523→                return (
+   524→   524→                  <li key={l.id} className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center">
+   525→   525→                    <span className="w-44 shrink-0 font-mono text-[11px] text-muted-foreground">{fmtTime(l.timestamp)}</span>
+   526→   526→                    <div className="flex min-w-0 flex-1 items-center gap-2">
+   527→   527→                      <span
+   528→   528→                        className={cn(
+   529→   529→                          "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ring-1",
+   530→   530→                          isAgent
+   531→   531→                            ? "bg-fuchsia-500/10 text-fuchsia-300 ring-fuchsia-500/30"
+   532→   532→                            : isSystem
+   533→   533→                            ? "bg-red-500/10 text-red-300 ring-red-500/30"
+   534→   534→                            : "bg-cyan-500/10 text-cyan-300 ring-cyan-500/30"
+   535→   535→                        )}
+   536→   536→                      >
+   537→   537→                        {l.actor}
+   538→   538→                      </span>
+   539→   539→                      <span className="truncate text-sm">
+   540→   540→                        <span className="text-foreground">{l.action}</span>
+   541→   541→                        <span className="text-muted-foreground"> → </span>
+   542→   542→                        <span className="font-mono text-xs text-muted-foreground">{l.resource}</span>
+   543→   543→                      </span>
+   544→   544→                    </div>
+   545→   545→                    <span className="w-28 shrink-0 font-mono text-[11px] text-muted-foreground sm:text-right">{l.ip}</span>
+   546→   546→                    <span className="w-20 shrink-0">
+   547→   547→                      <Pill tone={meta.tone}>{meta.label}</Pill>
+   548→   548→                    </span>
+   549→   549→                  </li>
+   550→   550→                );
+   551→   551→              })}
+   552→   552→            </ul>
+   553→   553→          )}
+   554→   554→        </div>
+   555→   555→      </GlassCard>
+   556→   556→    </TabPanel>
+   557→   557→  );
+   558→   558→}
+   559→   559→
+   560→   560→/* =====================================================================
+   561→   561→   4. Compliance
+   562→   562→   ===================================================================== */
+   563→   563→function ComplianceTab() {
+   564→   564→  const barData = COMPLIANCE.map((c) => ({
+   565→   565→    name: c.short,
+   566→   566→    rate: Math.round((c.passed / c.controls) * 100),
+   567→   567→    status: c.status,
+   568→   568→  }));
+   569→   569→
+   570→   570→  const generate = (c: ComplianceFramework) =>
+   571→   571→    toast.success(`${c.short} report queued`, {
+   572→   572→      description: `Evidence for ${c.passed}/${c.controls} controls collected.`,
+   573→   573→    });
+   574→   574→
+   575→   575→  return (
+   576→   576→    <TabPanel>
+   577→   577→      <div className="space-y-4">
+   578→   578→        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+   579→   579→          {COMPLIANCE.map((c, i) => {
+   580→   580→            const pct = Math.round((c.passed / c.controls) * 100);
+   581→   581→            return (
+   582→   582→              <motion.div
+   583→   583→                key={c.id}
+   584→   584→                initial={{ opacity: 0, y: 10 }}
+   585→   585→                animate={{ opacity: 1, y: 0 }}
+   586→   586→                transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.3) }}
+   587→   587→              >
+   588→   588→                <GlassCard className="flex h-full flex-col items-center p-5 text-center">
+   589→   589→                  <ScoreGauge score={pct} size={120} label="controls" />
+   590→   590→                  <div className="mt-3 space-y-1">
+   591→   591→                    <h3 className="text-sm font-semibold tracking-tight">{c.name}</h3>
+   592→   592→                    <p className="font-mono text-xs text-muted-foreground">
+   593→   593→                      {c.passed} / {c.controls} controls · next audit {c.nextAudit}
+   594→   594→                    </p>
+   595→   595→                  </div>
+   596→   596→                  <div className="mt-3 flex items-center gap-2">
+   597→   597→                    <Pill tone={COMPLIANCE_TONE[c.status]}>
+   598→   598→                      {c.status === "compliant" && <Check className="h-3 w-3" />}
+   599→   599→                      {c.status === "non-compliant" && <AlertTriangle className="h-3 w-3" />}
+   600→   600→                      {c.status}
+   601→   601→                    </Pill>
+   602→   602→                  </div>
+   603→   603→                  <Button
+   604→   604→                    onClick={() => generate(c)}
+   605→   605→                    size="sm"
+   606→   606→                    variant="outline"
+   607→   607→                    className="mt-4 w-full font-mono text-xs"
+   608→   608→                  >
+   609→   609→                    <FileCheck className="h-3.5 w-3.5" /> Generate report
+   610→   610→                  </Button>
+   611→   611→                </GlassCard>
+   612→   612→              </motion.div>
+   613→   613→            );
+   614→   614→          })}
+   615→   615→        </div>
+   616→   616→
+   617→   617→        <GlassCard hover={false} className="p-5">
+   618→   618→          <div className="flex items-center gap-2">
+   619→   619→            <FileCheck className="h-4 w-4 accent-emerald" />
+   620→   620→            <h3 className="text-sm font-semibold tracking-tight">Control Pass-Rate by Framework</h3>
+   621→   621→          </div>
+   622→   622→          <p className="mt-1 text-xs text-muted-foreground">
+   623→   623→            Live evidence collected continuously by the Veritas compliance agent.
+   624→   624→          </p>
+   625→   625→          <div className="mt-4 h-[280px] w-full">
+   626→   626→            <ResponsiveContainer width="100%" height="100%">
+   627→   627→              <BarChart data={barData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+   628→   628→                <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
+   629→   629→                <XAxis dataKey="name" tick={{ fill: "rgba(255,255,255,0.6)", fontSize: 11, fontFamily: "var(--font-geist-mono), monospace" }} axisLine={false} tickLine={false} />
+   630→   630→                <YAxis domain={[0, 100]} tick={{ fill: "rgba(255,255,255,0.6)", fontSize: 11 }} axisLine={false} tickLine={false} />
+   631→   631→                <Tooltip
+   632→   632→                  cursor={{ fill: "rgba(255,255,255,0.04)" }}
+   633→   633→                  contentStyle={{
+   634→   634→                    background: "rgba(12,10,26,0.95)",
+   635→   635→                    border: "1px solid rgba(255,255,255,0.1)",
+   636→   636→                    borderRadius: 8,
+   637→   637→                    fontSize: 12,
+   638→   638→                    fontFamily: "var(--font-geist-mono), monospace",
+   639→   639→                  }}
+   640→   640→                  formatter={(v: number) => [`${v}%`, "pass-rate"]}
+   641→   641→                />
+   642→   642→                <Bar dataKey="rate" radius={[6, 6, 0, 0]} maxBarSize={48}>
+   643→   643→                  {barData.map((d, idx) => (
+   644→   644→                    <Cell
+   645→   645→                      key={idx}
+   646→   646→                      fill={d.status === "compliant" ? "#00ffa3" : d.status === "warning" ? "#ffb020" : "#ff3860"}
+   647→   647→                    />
+   648→   648→                  ))}
+   649→   649→                </Bar>
+   650→   650→              </BarChart>
+   651→   651→            </ResponsiveContainer>
+   652→   652→          </div>
+   653→   653→        </GlassCard>
+   654→   654→      </div>
+   655→   655→    </TabPanel>
+   656→   656→  );
+   657→   657→}
+   658→   658→
+   659→   659→/* =====================================================================
+   660→   660→   5. SSO
+   661→   661→   ===================================================================== */
+   662→   662→function SsoTab() {
+   663→   663→  const [enforceSso, setEnforceSso] = useState(true);
+   664→   664→  const [scim, setScim] = useState(false);
+   665→   665→  const [sessionHours, setSessionHours] = useState("8");
+   666→   666→
+   667→   667→  return (
+   668→   668→    <TabPanel>
+   669→   669→      <div className="grid gap-4 lg:grid-cols-5">
+   670→   670→        {/* Providers */}
+   671→   671→        <GlassCard hover={false} className="p-5 lg:col-span-3">
+   672→   672→          <div className="flex items-center gap-2">
+   673→   673→            <KeyRound className="h-4 w-4 accent-cyan" />
+   674→   674→            <h3 className="text-sm font-semibold tracking-tight">Identity Providers</h3>
+   675→   675→            <Pill tone="muted" className="ml-1">{SSO_PROVIDERS.filter((p) => p.status === "connected").length} connected</Pill>
+   676→   676→          </div>
+   677→   677→          <p className="mt-1 text-xs text-muted-foreground">
+   678→   678→            Federate sign-in across your identity providers. Users authenticate once, SentinelOS enforces RBAC.
+   679→   679→          </p>
+   680→   680→          <ul className="mt-4 space-y-2">
+   681→   681→            {SSO_PROVIDERS.map((p) => (
+   682→   682→              <li
+   683→   683→                key={p.id}
+   684→   684→                className="flex flex-col gap-3 rounded-lg border border-white/5 bg-white/[0.02] p-3 sm:flex-row sm:items-center"
+   685→   685→              >
+   686→   686→                <div className="flex min-w-0 flex-1 items-center gap-3">
+   687→   687→                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/5 ring-1 ring-white/10 accent-cyan">
+   688→   688→                    <p.icon className="h-4.5 w-4.5" />
+   689→   689→                  </div>
+   690→   690→                  <div className="min-w-0">
+   691→   691→                    <p className="text-sm font-medium">{p.name}</p>
+   692→   692→                    <p className="truncate text-xs text-muted-foreground">{p.desc}</p>
+   693→   693→                  </div>
+   694→   694→                </div>
+   695→   695→                <div className="flex items-center gap-2 sm:ml-auto">
+   696→   696→                  {p.status === "connected" ? (
+   697→   697→                    <>
+   698→   698→                      <Pill tone="emerald"><span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" /> connected</Pill>
+   699→   699→                      <Button size="sm" variant="outline" className="h-7 font-mono text-xs" onClick={() => toast.success(`${p.name} settings opened`)}>
+   700→   700→                        <Settings2 className="h-3 w-3" /> Configure
+   701→   701→                      </Button>
+   702→   702→                    </>
+   703→   703→                  ) : (
+   704→   704→                    <>
+   705→   705→                      <Pill tone="muted">available</Pill>
+   706→   706→                      <Button size="sm" variant="secondary" className="h-7 font-mono text-xs" onClick={() => toast.success(`${p.name} connection started`, { description: "Upload metadata XML or enter issuer URL." })}>
+   707→   707→                        <Plus className="h-3 w-3" /> Connect
+   708→   708→                      </Button>
+   709→   709→                    </>
+   710→   710→                  )}
+   711→   711→                </div>
+   712→   712→              </li>
+   713→   713→            ))}
+   714→   714→          </ul>
+   715→   715→        </GlassCard>
+   716→   716→
+   717→   717→        {/* Settings */}
+   718→   718→        <div className="space-y-4 lg:col-span-2">
+   719→   719→          <GlassCard hover={false} className="p-5">
+   720→   720→            <div className="flex items-center gap-2">
+   721→   721→              <Server className="h-4 w-4 accent-magenta" />
+   722→   722→              <h3 className="text-sm font-semibold tracking-tight">Access Policy</h3>
+   723→   723→            </div>
+   724→   724→            <div className="mt-4 space-y-4">
+   725→   725→              <div className="flex items-center justify-between gap-3">
+   726→   726→                <div className="space-y-0.5">
+   727→   727→                  <Label htmlFor="enforce-sso" className="text-sm">Enforce SSO</Label>
+   728→   728→                  <p className="text-xs text-muted-foreground">Disable password login for all members.</p>
+   729→   729→                </div>
+   730→   730→                <Switch id="enforce-sso" checked={enforceSso} onCheckedChange={(v) => { setEnforceSso(v); toast.success(`SSO enforcement ${v ? "enabled" : "disabled"}`); }} />
+   731→   731→              </div>
+   732→   732→              <div className="h-px bg-white/5" />
+   733→   733→              <div className="flex items-center justify-between gap-3">
+   734→   734→                <div className="space-y-0.5">
+   735→   735→                  <Label htmlFor="scim" className="text-sm">SCIM provisioning</Label>
+   736→   736→                  <p className="text-xs text-muted-foreground">Auto-sync users & groups from your IdP.</p>
+   737→   737→                </div>
+   738→   738→                <Switch id="scim" checked={scim} onCheckedChange={(v) => { setScim(v); toast.success(`SCIM provisioning ${v ? "enabled" : "disabled"}`); }} />
+   739→   739→              </div>
+   740→   740→              <div className="h-px bg-white/5" />
+   741→   741→              <div className="space-y-2">
+   742→   742→                <Label htmlFor="session" className="flex items-center gap-1.5 text-sm">
+   743→   743→                  <Clock className="h-3.5 w-3.5 accent-amber" /> Session lifetime
+   744→   744→                </Label>
+   745→   745→                <div className="flex items-center gap-2">
+   746→   746→                  <Input
+   747→   747→                    id="session"
+   748→   748→                    type="number"
+   749→   749→                    min={1}
+   750→   750→                    max={720}
+   751→   751→                    value={sessionHours}
+   752→   752→                    onChange={(e) => setSessionHours(e.target.value)}
+   753→   753→                    className="h-8 w-24 font-mono text-sm"
+   754→   754→                  />
+   755→   755→                  <span className="font-mono text-xs text-muted-foreground">hours</span>
+   756→   756→                  <Button
+   757→   757→                    size="sm"
+   758→   758→                    variant="secondary"
+   759→   759→                    className="ml-auto h-8 font-mono text-xs"
+   760→   760→                    onClick={() => toast.success("Session policy updated", { description: `Sessions expire after ${sessionHours}h of inactivity.` })}
+   761→   761→                  >
+   762→   762→                    Apply
+   763→   763→                  </Button>
+   764→   764→                </div>
+   765→   765→                <p className="text-xs text-muted-foreground">Idle timeout before re-authentication is required.</p>
+   766→   766→              </div>
+   767→   767→            </div>
+   768→   768→          </GlassCard>
+   769→   769→
+   770→   770→          <GlassCard hover={false} className="p-5">
+   771→   771→            <div className="flex items-center gap-2">
+   772→   772→              <ShieldCheck className="h-4 w-4 accent-emerald" />
+   773→   773→              <h3 className="text-sm font-semibold tracking-tight">Posture</h3>
+   774→   774→            </div>
+   775→   775→            <ul className="mt-3 space-y-2 text-xs">
+   776→   776→              {[
+   777→   777→                { l: "SSO-enforced accounts", v: "100%", c: "accent-emerald" },
+   778→   778→                { l: "MFA adoption", v: "83%", c: "accent-cyan" },
+   779→   779→                { l: "SCIM-managed users", v: scim ? "syncing" : "off", c: scim ? "accent-emerald" : "text-muted-foreground" },
+   780→   780→                { l: "Idle session cap", v: `${sessionHours}h`, c: "accent-amber" },
+   781→   781→              ].map((r) => (
+   782→   782→                <li key={r.l} className="flex items-center justify-between">
+   783→   783→                  <span className="text-muted-foreground">{r.l}</span>
+   784→   784→                  <span className={cn("font-mono font-bold", r.c)}>{r.v}</span>
+   785→   785→                </li>
+   786→   786→              ))}
+   787→   787→            </ul>
+   788→   788→            <Button variant="ghost" size="sm" className="mt-3 w-full font-mono text-xs">
+   789→   789→              View access policy <ChevronRight className="h-3 w-3" />
+   790→   790→            </Button>
+   791→   791→          </GlassCard>
+   792→   792→        </div>
+   793→   793→      </div>
+   794→   794→    </TabPanel>
+   795→   795→  );
+   796→   796→}
+   797→   797→

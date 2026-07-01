@@ -219,25 +219,29 @@ function TopBar() {
 function ThreatTicker() {
   const [items, setItems] = useState<string[]>([]);
   useEffect(() => {
-    const samples = [
-      "BLOCKED SQLi from 185.220.101.42 → /api/search",
-      "BLOCKED XSS payload from 45.137.21.9 → /search",
-      "BLOCKED brute-force 23.94.28.11 → /api/login (×4100)",
-      "MITIGATED DDoS 41Gbps SYN flood on edge-us-east",
-      "QUARANTINED host prod-web-07 by Incident Response agent",
-      "PATCHED CVE-2024-31819 — PR merged by Forge agent",
-      "ROTATED leaked AWS key AKIA****XQ7A by Aegis agent",
-      "BLOCKED path-traversal ../../etc/passwd from 193.32.162.5",
-      "DETECTED secret GitHub PAT in commit a3f9c1 — revoked",
-      "BLOCKED bot scrape AS14061 → /pricing (×8900)",
-    ];
-    const roll = () => {
-      const shuffled = [...samples].sort(() => Math.random() - 0.5);
-      setItems(shuffled);
+    let active = true;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/threats/live");
+        const data = await res.json();
+        if (!active) return;
+        const events = (data.items || []).slice(0, 12);
+        const labels: Record<string, string> = {
+          sqli: "SQLi", xss: "XSS", bruteforce: "BRUTE-FORCE", ddos: "DDoS",
+          "path-traversal": "PATH-TRAVERSAL", bot: "BOT", csrf: "CSRF", rce: "RCE",
+          scanning: "SCANNING", "rate-limit": "RATE-LIMIT",
+        };
+        const lines = events.map((e: any) =>
+          `${e.blocked ? "BLOCKED" : "ALLOWED"} ${labels[e.type] || e.type} from ${e.sourceIp} → ${e.target}`
+        );
+        setItems(lines);
+      } catch {
+        // leave previous items
+      }
     };
-    roll();
-    const id = setInterval(roll, 12000);
-    return () => clearInterval(id);
+    load();
+    const id = setInterval(load, 8000);
+    return () => { active = false; clearInterval(id); };
   }, []);
 
   return (
@@ -246,14 +250,21 @@ function ThreatTicker() {
         <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" /> LIVE
       </span>
       <div className="relative flex-1 overflow-hidden">
-        <div className="marquee font-mono text-[11px] text-muted-foreground">
-          {[...items, ...items].map((it, i) => (
-            <span key={i} className="flex items-center gap-2">
-              <Terminal className="h-3 w-3 accent-cyan" />
-              {it}
-            </span>
-          ))}
-        </div>
+        {items.length === 0 ? (
+          <span className="font-mono text-[11px] text-muted-foreground">
+            <Terminal className="mr-1.5 inline h-3 w-3 accent-cyan" />
+            No attacks detected — perimeter quiet
+          </span>
+        ) : (
+          <div className="marquee font-mono text-[11px] text-muted-foreground">
+            {[...items, ...items].map((it, i) => (
+              <span key={i} className="flex items-center gap-2">
+                <Terminal className="h-3 w-3 accent-cyan" />
+                {it}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

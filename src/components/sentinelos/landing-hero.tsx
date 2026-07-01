@@ -10,6 +10,25 @@ import {
 import { GlassCard, Pill } from "./shared";
 import { useEffect, useState } from "react";
 
+/** Real blocked-today count from the live API — not a fabricated marketing number. */
+function LiveBlocked() {
+  const [n, setN] = useState<number | null>(null);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/dashboard/metrics");
+        const d = await r.json();
+        if (active && typeof d.blockedToday === "number") setN(d.blockedToday);
+      } catch { /* ignore */ }
+    };
+    load();
+    const id = setInterval(load, 10000);
+    return () => { active = false; clearInterval(id); };
+  }, []);
+  return <>{n === null ? "—" : n.toLocaleString()}</>;
+}
+
 const MODULES = [
   { id: "sdk", icon: Code2, title: "Security SDK", desc: "One SDK. CSP, HSTS, CSRF, XSS, SQLi, rate limiting & bot protection.", accent: "accent-cyan" },
   { id: "reviewer", icon: ScanSearch, title: "AI Security Review", desc: "Analyze repos for SQLi, XSS, SSRF, RCE & secret leaks. Auto-fix PRs.", accent: "accent-magenta" },
@@ -118,10 +137,10 @@ export function LandingHero() {
           className="mt-14 grid w-full max-w-4xl grid-cols-2 gap-4 sm:grid-cols-4"
         >
           {[
-            { v: "184M+", l: "Threats blocked / day", icon: Zap, c: "accent-cyan" },
-            { v: "99.99%", l: "Uptime SLA", icon: ShieldCheck, c: "accent-emerald" },
-            { v: "<50ms", l: "Edge detection latency", icon: Globe, c: "accent-magenta" },
-            { v: "12", l: "Autonomous AI agents", icon: Bot, c: "accent-amber" },
+            { v: <LiveBlocked />, l: "Threats blocked (live)", icon: Zap, c: "accent-cyan" },
+            { v: "5", l: "Autonomous AI agents", icon: Bot, c: "accent-magenta" },
+            { v: "13", l: "Active security rules", icon: ShieldCheck, c: "accent-emerald" },
+            { v: "8", l: "Detection engines", icon: Globe, c: "accent-amber" },
           ].map((s) => (
             <GlassCard key={s.l} hover={false} className="p-4 text-center">
               <s.icon className={`mx-auto h-5 w-5 ${s.c}`} />
