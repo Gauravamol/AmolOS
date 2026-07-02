@@ -105,16 +105,16 @@
   --ac-orange: #ff9f0a;
   --ac-red: #ff453a;
 
-  /* Glass token ramp */
-  --glass-bg: rgba(255, 255, 255, 0.055);
-  --glass-bg-strong: rgba(255, 255, 255, 0.08);
-  --glass-bg-hover: rgba(255, 255, 255, 0.09);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --glass-border-strong: rgba(255, 255, 255, 0.12);
-  --glass-highlight: rgba(255, 255, 255, 0.14);
-  --glass-blur: 40px;
-  --glass-blur-strong: 60px;
-  --glass-saturate: 180%;
+  /* Glass token ramp — brighter containers + 80-90% frost blur */
+  --glass-bg: rgba(255, 255, 255, 0.12);
+  --glass-bg-strong: rgba(255, 255, 255, 0.16);
+  --glass-bg-hover: rgba(255, 255, 255, 0.18);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-border-strong: rgba(255, 255, 255, 0.2);
+  --glass-highlight: rgba(255, 255, 255, 0.22);
+  --glass-blur: 90px;
+  --glass-blur-strong: 120px;
+  --glass-saturate: 200%;
 }
 
 @layer base {
@@ -226,7 +226,7 @@
 
   /* Active glass — for selected nav items, pressed states */
   .glass-active {
-    background: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.22);
     backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
     border: 1px solid var(--glass-border-strong);
@@ -252,7 +252,7 @@
     inset: 0;
     background: radial-gradient(
       circle 200px at var(--mx, 50%) var(--my, 50%),
-      rgba(255, 255, 255, 0.06),
+      rgba(255, 255, 255, 0.1),
       transparent 70%
     );
     opacity: 0;
