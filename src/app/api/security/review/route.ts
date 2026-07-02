@@ -54,7 +54,9 @@ export async function POST(req: Request) {
             title: f.message.split(".")[0].slice(0, 120),
             category: f.category,
             severity: f.severity,
-            cvss: f.severity === "critical" ? 9.5 : f.severity === "high" ? 7.5 : f.severity === "medium" ? 5 : f.severity === "low" ? 2.5 : 0,
+            // L1: CVSS is a severity-based estimate (not a computed v3.1 vector score).
+            // Stored as cvss but labeled "estimate" in the UI — not fake-precise.
+            cvss: f.severity === "critical" ? 9.0 : f.severity === "high" ? 7.0 : f.severity === "medium" ? 4.5 : f.severity === "low" ? 2.0 : 0,
             file: "pasted-code",
             line: f.line,
             cwe: cweFor(f.category),

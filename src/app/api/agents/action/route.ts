@@ -1,15 +1,19 @@
 // REAL agent action endpoint — executes the action an agent proposes:
 // block-ip → IpBlocklist.create, rotate-secret → SecretFinding.rotated=true,
 // patch/quarantine/open-ticket → AgentRun.create + AuditLog.
+// C2: POST is permission-gated (agent.invoke — invoking agent actions).
 import { NextResponse } from "next/server";
 import { blockIp, rotateSecret, logAgentRun, logAudit } from "@/lib/sentinelos/repo";
 import { resetIp } from "@/lib/sentinelos/rate-limit";
+import { requirePermission } from "@/lib/sentinelos/identity";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    // C2: require agent.invoke permission
+    const identity = await requirePermission("agent.invoke");
     const body = await req.json().catch(() => ({}));
     const { agentId, action, target } = body as { agentId: string; action: string; target?: string };
 
@@ -75,7 +79,9 @@ export async function POST(req: Request) {
     });
 
     return NextResponse.json({ ok: true, result, detail });
-  } catch (e) {
+  } catch (e: any) {
+    if (e.status === 401) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    if (e.status === 403) return NextResponse.json({ error: "Forbidden — requires agent.invoke permission" }, { status: 403 });
     return NextResponse.json({ error: "action failed", detail: String(e) }, { status: 500 });
   }
 }

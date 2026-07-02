@@ -135,6 +135,10 @@ export const authOptions: NextAuthOptions = {
  * Returns the token to be set as an httpOnly cookie by the route handler.
  */
 export async function devLogin(ipAddress?: string, userAgent?: string): Promise<{ token: string; expiresAt: Date; user: { id: string; email: string; name: string | null } }> {
+  // HARD-disable in production — this function must never execute outside development.
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("devLogin is disabled in production");
+  }
   // Find or create the dev owner
   let user = await db.user.findUnique({ where: { email: "owner@amolos.dev" } });
   if (!user) {

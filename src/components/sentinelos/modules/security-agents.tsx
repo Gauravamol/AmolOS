@@ -61,98 +61,50 @@ const SUGGESTED_PROMPTS: Record<AgentId, string[]> = {
     "Show the attack chain",
   ],
   "patch-generator": [
-    "Draft a patch for CVE-2024-31819",
     "Which vulns are unpatched?",
-    "Review PR #4821 for safety",
+    "Draft a patch for the top finding",
+    "Show the highest-risk finding",
   ],
   "dependency-monitor": [
     "Which deps have open CVEs?",
-    "Upgrade lodash to 4.17.21",
-    "Audit new transitive deps",
+    "Show vulnerable dependencies",
+    "What needs upgrading?",
   ],
   "compliance-auditor": [
     "Are we SOC2 compliant?",
     "What evidence is missing?",
-    "Map GDPR Article 32 controls",
+    "Show the control status",
   ],
   "incident-response": [
-    "Run an incident drill",
-    "Show the last 24h incidents",
-    "Quarantine prod-web-07",
+    "Are there active incidents?",
+    "Show critical findings",
+    "What needs immediate attention?",
   ],
 };
 
-const RECENT_ACTIONS: Record<AgentId, { ts: string; text: string }[]> = {
-  "threat-hunter": [
-    { ts: "12:41:08", text: "Correlated 3 anomalous requests → AS14061" },
-    { ts: "12:38:52", text: "Auto-blocked 185.220.101.42 (94% threat score)" },
-    { ts: "12:33:10", text: "Predicted chain: sqli → rce → lateral move" },
-    { ts: "12:27:44", text: "Synced IOC feed (4,210 new entries)" },
-  ],
-  "patch-generator": [
-    { ts: "12:39:21", text: "Drafted patch for CVE-2024-31819" },
-    { ts: "12:31:55", text: "Opened PR #4821 — payments-service" },
-    { ts: "12:18:09", text: "Ran 28 unit tests on hotfix branch" },
-    { ts: "11:57:30", text: "Closed vuln v-4 via auto-fix commit" },
-  ],
-  "dependency-monitor": [
-    { ts: "12:40:11", text: "4 transitive deps pulling lodash@4.17.20" },
-    { ts: "12:35:40", text: "Advisory GHSA-xx9j matched usage in src/utils" },
-    { ts: "12:22:08", text: "Scheduled upgrade PR for axios → 1.7.9" },
-    { ts: "12:04:55", text: "Validated license compatibility (MIT)" },
-  ],
-  "compliance-auditor": [
-    { ts: "12:30:02", text: "SOC2 evidence collection: 312/320" },
-    { ts: "12:14:48", text: "Mapped new control CC7.2 → audit log" },
-    { ts: "11:58:31", text: "Flagged 8 missing GDPR Art. 32 artifacts" },
-    { ts: "11:42:09", text: "Verified HIPAA §164.312(a)(2)(iii)" },
-  ],
-  "incident-response": [
-    { ts: "12:42:55", text: "Isolated host prod-web-07" },
-    { ts: "12:42:18", text: "Rotated compromised IAM key AKIA****XQ7A" },
-    { ts: "12:41:02", text: "Paged on-call: dana@acme.io" },
-    { ts: "12:38:40", text: "Started postmortem draft (auto)" },
-  ],
-};
+// H2: Recent actions are fetched from REAL AgentRun rows via /api/agents/runs.
+// The hardcoded fake feed is removed. When no runs exist, an honest empty state is shown.
 
 const AGENT_GREETINGS: Record<AgentId, { content: string; actions?: AgentAction[] }> = {
   "threat-hunter": {
     content:
-      "Aegis online. I've correlated 3 IOCs in the last 60 seconds — one looks like a coordinated probe from AS14061 against /api/search. I can walk you through the attack chain or block the source now.",
-    actions: [
-      { label: "Block 185.220.101.42", type: "block-ip", target: "185.220.101.42" },
-      { label: "Show attack chain", type: "alert" },
-    ],
+      "Aegis online. I analyze real threat data from the runtime proxy. Ask me about current threats, attack patterns, or request an IP block — I work only with real data from your threat feed.",
   },
   "patch-generator": {
     content:
-      "Forge here. CVE-2024-31819 is still open in payments-service — I've drafted a parameterized query fix with 6 unit tests. Want me to open the PR or show you the diff first?",
-    actions: [
-      { label: "Apply patch", type: "patch", target: "CVE-2024-31819" },
-      { label: "Show diff", type: "alert" },
-    ],
+      "Forge here. I explain and patch REAL vulnerabilities from your scan results. Run a code review scan, then ask me about the findings — I'll provide concrete fixes.",
   },
   "dependency-monitor": {
     content:
-      "Sonar reporting. Four transitive dependencies still pull lodash@4.17.20 (CVE-2021-23337). The call graph confirms 2 paths actually reach `merge` — I can open upgrade PRs to 4.17.21 right now.",
-    actions: [
-      { label: "Upgrade lodash", type: "patch", target: "lodash@4.17.21" },
-    ],
+      "Sonar reporting. I analyze real dependency vulnerabilities matched against the advisory database. Run a dependency scan, then ask me about the findings.",
   },
   "compliance-auditor": {
     content:
-      "Veritas online. SOC 2 evidence collection is at 312/320 controls — 8 gaps remain, all in CC7 (monitoring). I can open tickets for each or show you the precise missing artifacts.",
-    actions: [
-      { label: "Open 8 gap tickets", type: "open-ticket" },
-    ],
+      "Veritas online. I assess compliance based on your real security-rule configuration. Ask me about SOC2, ISO 27001, HIPAA, or GDPR control status.",
   },
   "incident-response": {
     content:
-      "Sentinel standing by. Last action: isolated prod-web-07, rotated compromised IAM keys, paged on-call. Containment is holding — no lateral movement detected in the last 4 minutes.",
-    actions: [
-      { label: "Quarantine prod-web-07", type: "quarantine", target: "prod-web-07" },
-      { label: "Rotate IAM keys", type: "rotate-secret", target: "AKIA****XQ7A" },
-    ],
+      "Sentinel standing by. I respond to REAL incidents — critical threats and critical findings. If there are active incidents, I'll recommend containment steps.",
   },
 };
 
@@ -632,6 +584,22 @@ function AgentDetailPanel({
   autopilot: boolean;
   onToggleAutopilot: (v: boolean) => void;
 }) {
+  // H2: fetch REAL agent runs from the DB (no hardcoded fake activity)
+  const [runs, setRuns] = useState<{ id: string; action: string; detail: string; status: string; createdAt: string }[]>([]);
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/agents/runs?agentId=${agent.id}&limit=8`);
+        const d = await r.json();
+        if (active) setRuns(d.runs || []);
+      } catch { /* leave empty */ }
+    };
+    load();
+    const id = setInterval(load, 15000);
+    return () => { active = false; clearInterval(id); };
+  }, [agent.id]);
+
   const stats = [
     { label: "Tasks today", value: agent.tasksToday, icon: Activity, accent: "text-accent-blue" },
     { label: "Threats mitigated", value: agent.threatsMitigated, icon: ShieldCheck, accent: "text-accent-mint" },
@@ -684,14 +652,18 @@ function AgentDetailPanel({
           </span>
         </div>
         <ul className="max-h-44 space-y-1.5 overflow-y-auto scrollbar-thin pr-1">
-          {RECENT_ACTIONS[agent.id].map((a, i) => (
-            <li key={i} className="flex items-start gap-2 text-xs">
-              <span className="text-[10px] tabular-nums text-muted-foreground/60">
-                {a.ts}
-              </span>
-              <span className="text-muted-foreground leading-relaxed">{a.text}</span>
-            </li>
-          ))}
+          {runs.length === 0 ? (
+            <li className="text-xs text-muted-foreground italic">No recent actions — this agent hasn't executed any tasks yet.</li>
+          ) : (
+            runs.map((r) => (
+              <li key={r.id} className="flex items-start gap-2 text-xs">
+                <span className="text-[10px] tabular-nums text-muted-foreground/60 shrink-0">
+                  {new Date(r.createdAt).toLocaleTimeString("en-US", { hour12: false })}
+                </span>
+                <span className="text-muted-foreground leading-relaxed">{r.detail || r.action}</span>
+              </li>
+            ))
+          )}
         </ul>
       </div>
 
