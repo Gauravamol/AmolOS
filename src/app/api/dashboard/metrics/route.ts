@@ -1,7 +1,10 @@
 // REAL dashboard metrics — every number computed from the database.
+// H1: org-scoped — an authenticated user sees only their org's numbers;
+// a public caller sees platform-level (null org) data (AmolOS protecting itself).
 import { NextResponse } from "next/server";
 import { getThreatStats, getRiskTrend, getVulnCountsBySeverity, computeSecurityScore } from "@/lib/sentinelos/repo";
 import { scanDependencies } from "@/lib/sentinelos/engine/dependencies";
+import { getIdentity } from "@/lib/sentinelos/identity";
 import { db } from "@/lib/db";
 
 export const runtime = "nodejs";
@@ -9,11 +12,21 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   try {
+    // H1: resolve the caller's org for tenant isolation.
+    // Public callers (no session) see the platform org (AmolOS protecting itself).
+    const identity = await getIdentity();
+    let orgId = identity?.organization?.id ?? null;
+    if (!orgId) {
+      // Fall back to the platform org so public callers see AmolOS's own posture, not cross-org data.
+      const platformOrg = await db.organization.findUnique({ where: { slug: "amolos" } });
+      orgId = platformOrg?.id ?? "";
+    }
+
     const [stats, trend, vulnBySeverity, score, depScan] = await Promise.all([
       getThreatStats(),
       getRiskTrend(7),
-      getVulnCountsBySeverity(),
-      computeSecurityScore(),
+      getVulnCountsBySeverity(orgId),
+      computeSecurityScore(orgId),
       scanDependencies(),
     ]);
 

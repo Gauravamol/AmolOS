@@ -10,6 +10,7 @@
 import { NextResponse } from "next/server";
 import { detectSecretsInFile, dedupSecrets, maskSecret } from "@/lib/sentinelos/engine/secrets";
 import { createSecrets, logAudit, getSecrets } from "@/lib/sentinelos/repo";
+import { getIdentity } from "@/lib/sentinelos/identity";
 import { db } from "@/lib/db";
 import type { SecretFinding } from "@/lib/sentinelos/types";
 
@@ -97,10 +98,18 @@ export async function POST(req: Request) {
   }
 }
 
-// GET: list recently detected secrets from the DB (real)
+// GET: list recently detected secrets from the DB (real, org-scoped)
 export async function GET() {
   try {
-    const rows = await getSecrets(50);
+    // H1: resolve the caller's org so we only return THEIR secrets.
+    // Public (unauthenticated) callers get null org → no secrets returned
+    // (secrets are sensitive; a public caller must not see any org's secrets).
+    const identity = await getIdentity();
+    const organizationId = identity?.organization?.id ?? null;
+    if (!organizationId) {
+      return NextResponse.json({ findings: [], note: "Sign in to view detected secrets." });
+    }
+    const rows = await getSecrets(organizationId, 50);
     return NextResponse.json({ findings: rows });
   } catch (e) {
     return NextResponse.json({ findings: [], error: String(e) }, { status: 500 });

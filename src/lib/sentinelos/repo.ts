@@ -107,14 +107,21 @@ export async function getRiskTrend(days = 7) {
 
 // ---------- Vulnerabilities ----------
 
-// H1: tenant isolation — every query is scoped by organizationId.
-// When organizationId is null (public/platform-level), returns ONLY platform-level findings
-// (projectId belongs to the platform org). A second org must never see another org's vulns.
-export async function getVulns(limit = 50, organizationId?: string | null) {
-  const where = organizationId
-    ? { project: { organizationId } }
-    : {};
-  return db.vulnerability.findMany({ where, orderBy: { detectedAt: "desc" }, take: limit, include: { project: true } });
+// H1: tenant isolation — organizationId is REQUIRED (not optional).
+// A missing org is a compile error, not a silent full-table leak.
+// For platform-wide queries (super-admin only), use getAllVulnsPlatform().
+export async function getVulns(organizationId: string, limit = 50) {
+  return db.vulnerability.findMany({
+    where: { project: { organizationId } },
+    orderBy: { detectedAt: "desc" },
+    take: limit,
+    include: { project: true },
+  });
+}
+
+/// Platform-wide vuln query — super-admin only. Never expose cross-org data to regular users.
+export async function getAllVulnsPlatform(limit = 50) {
+  return db.vulnerability.findMany({ orderBy: { detectedAt: "desc" }, take: limit, include: { project: true } });
 }
 
 export async function createVulns(rows: Array<{
@@ -133,10 +140,17 @@ export async function createVulns(rows: Array<{
   return db.vulnerability.createMany({ data: rows.map((r) => ({ ...r, status: "open" })) });
 }
 
-// H1: tenant isolation — scoped by org.
-export async function getVulnCountsBySeverity(organizationId?: string | null) {
-  const where = organizationId ? { project: { organizationId } } : {};
-  const grouped = await db.vulnerability.groupBy({ by: ["severity"], _count: true, where });
+// H1: tenant isolation — organizationId is REQUIRED.
+export async function getVulnCountsBySeverity(organizationId: string) {
+  const grouped = await db.vulnerability.groupBy({ by: ["severity"], _count: true, where: { project: { organizationId } } });
+  const out: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const g of grouped) out[g.severity] = g._count.severity;
+  return out;
+}
+
+/// Platform-wide vuln counts — super-admin only.
+export async function getVulnCountsBySeverityPlatform() {
+  const grouped = await db.vulnerability.groupBy({ by: ["severity"], _count: true });
   const out: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
   for (const g of grouped) out[g.severity] = g._count.severity;
   return out;
@@ -148,18 +162,26 @@ export async function createScan(input: { projectId: string; type: string; statu
   return db.scan.create({ data: { ...input, status: input.status || "complete", finishedAt: new Date() } });
 }
 
-// H1: tenant isolation — scoped by org.
-export async function getScans(limit = 20, organizationId?: string | null) {
-  const where = organizationId ? { project: { organizationId } } : {};
-  return db.scan.findMany({ where, orderBy: { startedAt: "desc" }, take: limit, include: { project: true } });
+// H1: tenant isolation — organizationId is REQUIRED.
+export async function getScans(organizationId: string, limit = 20) {
+  return db.scan.findMany({ where: { project: { organizationId } }, orderBy: { startedAt: "desc" }, take: limit, include: { project: true } });
+}
+
+/// Platform-wide scan query — super-admin only.
+export async function getAllScansPlatform(limit = 20) {
+  return db.scan.findMany({ orderBy: { startedAt: "desc" }, take: limit, include: { project: true } });
 }
 
 // ---------- Secrets ----------
 
-// H1: tenant isolation — scoped by org.
-export async function getSecrets(limit = 50, organizationId?: string | null) {
-  const where = organizationId ? { organizationId } : {};
-  return db.secretFinding.findMany({ where, orderBy: { detectedAt: "desc" }, take: limit });
+// H1: tenant isolation — organizationId is REQUIRED.
+export async function getSecrets(organizationId: string, limit = 50) {
+  return db.secretFinding.findMany({ where: { organizationId }, orderBy: { detectedAt: "desc" }, take: limit });
+}
+
+/// Platform-wide secrets query — super-admin only.
+export async function getAllSecretsPlatform(limit = 50) {
+  return db.secretFinding.findMany({ orderBy: { detectedAt: "desc" }, take: limit });
 }
 
 export async function createSecrets(rows: Array<{
@@ -278,9 +300,9 @@ export async function inviteMember(input: { email: string; name?: string; organi
 
 // ---------- Security score (real computation) ----------
 
-export async function computeSecurityScore(): Promise<{ score: number; posture: string; breakdown: { label: string; score: number; weight: number }[] }> {
+export async function computeSecurityScore(organizationId: string): Promise<{ score: number; posture: string; breakdown: { label: string; score: number; weight: number }[] }> {
   const [vulns, threats, agents] = await Promise.all([
-    getVulnCountsBySeverity(),
+    getVulnCountsBySeverity(organizationId),
     getThreatStats(),
     db.agentRun.count({ where: { status: "success" } }),
   ]);

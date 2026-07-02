@@ -42,28 +42,28 @@ describe("H1 — tenant isolation", () => {
   });
 
   test("org A cannot see org B's secrets", async () => {
-    const secrets = await getSecrets(50, orgA.id);
+    const secrets = await getSecrets(orgA.id, 50);
     expect(secrets.find((s) => s.id === secretB)).toBeUndefined();
   });
 
   test("org B cannot see org A's vulns", async () => {
-    const vulns = await getVulns(50, orgB.id);
+    const vulns = await getVulns(orgB.id, 50);
     expect(vulns.find((v) => v.id === vulnA)).toBeUndefined();
   });
 
   test("org A sees its own vulns", async () => {
-    const vulns = await getVulns(50, orgA.id);
+    const vulns = await getVulns(orgA.id, 50);
     expect(vulns.find((v) => v.id === vulnA)).toBeDefined();
   });
 
   test("org B sees its own secrets", async () => {
-    const secrets = await getSecrets(50, orgB.id);
+    const secrets = await getSecrets(orgB.id, 50);
     expect(secrets.find((s) => s.id === secretB)).toBeDefined();
   });
 
   test("org A cannot see org B's scans", async () => {
-    const scansA = await getScans(50, orgA.id);
-    const scansB = await getScans(50, orgB.id);
+    const scansA = await getScans(orgA.id, 50);
+    const scansB = await getScans(orgB.id, 50);
     // Org A's scans should all belong to org A projects
     for (const s of scansA) {
       expect(s.project.organizationId).toBe(orgA.id);
