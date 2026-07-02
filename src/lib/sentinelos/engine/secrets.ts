@@ -16,6 +16,7 @@
 // The original regex rules (AWS, GitHub, Stripe, etc.) are preserved and
 // extended with OpenAI key detection (`sk-proj-*` / `sk-*` 48+ chars) and
 // enhanced database-URL detection.
+import { createHash } from "node:crypto";
 import type { Finding, VulnerabilityCategory, Severity } from "@/lib/sentinelos/types";
 import { lineOf, snippet, nextFindingId } from "./index";
 
@@ -475,11 +476,8 @@ export function maskSecret(value: string): string {
   return value.slice(0, 4) + "•".repeat(Math.min(28, value.length - 8)) + value.slice(-4);
 }
 
-/** sha-256 of a secret for dedup (used for rawHash). Pure sync via node:crypto. */
+/** sha-256 of a secret for dedup (used for rawHash). */
 export function hashSecret(value: string): string {
-  // Lazy import to avoid pulling node:crypto in edge; this file is server-only.
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createHash } = require("node:crypto") as typeof import("node:crypto");
   return createHash("sha256").update(value).digest("hex");
 }
 

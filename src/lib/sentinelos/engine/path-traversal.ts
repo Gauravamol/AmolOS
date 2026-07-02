@@ -29,8 +29,9 @@ export function detectPathTraversal(code: string): Finding[] {
     }
   }
 
-  // Rule 2: classic path traversal payload in a string literal
-  const payload = /(?:\.\.\/){2,}|\.\.\\{2,}|%2e%2e%2f|%2e%2e\\/i;
+  // Rule 2: classic path traversal payload in a string literal.
+  // NOTE: must use the `g` flag — without it, exec() returns the same match forever (infinite loop).
+  const payload = /(?:\.\.\/){2,}|\.\.\\{2,}|%2e%2e%2f|%2e%2e%5c/gi;
   while ((m = payload.exec(code)) !== null) {
     findings.push({
       id: nextFindingId(),

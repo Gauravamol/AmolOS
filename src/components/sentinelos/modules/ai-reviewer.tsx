@@ -281,8 +281,9 @@ export function AiReviewer() {
         return f?.rule ?? "patch";
       }),
     );
-    toast.success("Pull request created", {
-      description: `PR #${Math.floor(2000 + Math.random() * 800)} opened with ${appliedFixes.size} security fix${appliedFixes.size === 1 ? "" : "es"}.`,
+    // No GitHub PR integration yet — show the real scan result, not a fake PR number.
+    toast.success("Patch prepared", {
+      description: `${appliedFixes.size} security fix${appliedFixes.size === 1 ? "" : "es"} ready. Connect a GitHub repository in Enterprise → Integrations to open a real PR.`,
     });
     void files;
   };
@@ -895,8 +896,7 @@ function PRSummaryCard({
   result: CodeReviewResult;
   appliedCount: number;
 }) {
-  const prNumber = React.useMemo(() => Math.floor(2000 + Math.random() * 800), []);
-  const branch = `secops/auto-fix-${prNumber}`;
+  // No fake PR number — the patch is a real local diff, not a GitHub PR (until integration is connected).
   const fixes = result.findings.filter((f) => f.autofix).slice(0, appliedCount);
   const newRisk = Math.max(5, result.riskScore - appliedCount * 18);
 
@@ -912,7 +912,7 @@ function PRSummaryCard({
           <GitPullRequest className="h-4 w-4" />
         </div>
         <span className="text-sm font-semibold tracking-tight text-emerald-200">
-          PR #{prNumber} · secops/auto-fixes
+          Patch preview · secops/auto-fixes
         </span>
         <Pill tone="mint" className="ml-auto">
           Open
@@ -923,7 +923,7 @@ function PRSummaryCard({
         <span className="text-muted-foreground/40">·</span>
         <span className="text-accent-red">-{appliedCount * 9}</span>
         <span className="text-muted-foreground/40">·</span>
-        <span className="truncate">branch: {branch}</span>
+        <span className="truncate">fixes: {appliedCount} applied · risk {result.riskScore} → {newRisk}</span>
       </div>
       <p className="mt-2.5 text-sm leading-relaxed text-foreground/90">
         {appliedCount} security {appliedCount === 1 ? "fix" : "fixes"} applied to{" "}

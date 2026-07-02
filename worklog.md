@@ -862,3 +862,26 @@ Stage Summary:
 - Every finding traceable: finding → FindingEvidence (sourceType, sourceId, sourceLabel, content) → scan/webhook/advisory. No orphan findings.
 - AI never invents — grounded in real DB context. Fallbacks honestly say "no data" when empty.
 - Lint: 0 errors. Runtime: 0 errors.
+
+---
+Task ID: AUDIT-FIX
+Agent: AmolOS Engineering (main)
+Task: Independent audit fixes — detection gaps, test suite, geo fakery, Math.random, production guards
+
+Work Log:
+- TASK 1 (detection coverage): fixed SQLI-001 regex in engine/sqli.ts. The original pattern `[^"'`]*` rejected strings containing the OTHER quote char (e.g. `'` inside a `"..."` string), so `"SELECT ... WHERE user='"` + var was MISSED. Split into three per-delimiter patterns (`[^"]*`, `[^']*`, `[^`]*`) so each correctly negates only its own quote. Verified: the auditor's exact gap sample now produces SQLI-001 + SEC-AWS-KEY. Secrets were already merged into scanCode() (confirmed by the test). Clean code = 0 findings.
+- TASK 2 (test suite): added bun:test suite in src/lib/sentinelos/engine/__tests__/ — 12 test files, 77 tests covering every detector (sqli, xss, ssrf, rce, csrf, crypto, secrets, path-traversal, auth, headers, ast) + the index unified-merge regression. Each detector has ≥2 positive + ≥2 negative cases. Added "test" + "test:watch" scripts to package.json. Fixed a real infinite-loop bug in path-traversal.ts (Rule 2 regex lacked the `g` flag → exec() returned the same match forever on any `../` payload). All 77 tests pass.
+- TASK 3 (geo fakery): fixed src/lib/sentinelos/geoip.ts. Removed the fallback that fabricated precise geo (Jakarta/Indonesia) for unknown IPs. Now: known ranges return real geo, private/loopback returns honest "Internal" label, unknown public IPs return null (UI renders "origin unknown"). The liquid-background.tsx Math.random particles are purely decorative ambient animation (not presented as real attacks) — left as-is per the auditor's allowance.
+- TASK 4 (Math.random fakery): removed fake PR numbers from ai-reviewer.tsx (lines 285 + 898). "PR #XXXX opened" → honest "Patch prepared — N fixes ready. Connect a GitHub repository to open a real PR." The PR summary card now shows real scan data (fixes applied, risk reduction) instead of a fabricated PR number/branch. Audited all src/ — no remaining Math.random in data-bearing surfaces (only in decorative background animation + boot timing jitter + the engine's own Math.random-detection logic).
+- TASK 5 (production guards): (1) dev-login route now HARD-returns 403 when NODE_ENV=production (before any session creation). Added a test in src/lib/__tests__/dev-login.test.ts proving it. (2) Added README.md documenting SQLite→Postgres swap via DATABASE_URL + provider change. (3) Fixed secrets.ts: replaced `require("node:crypto")` with a top-level `import { createHash } from "node:crypto"` for Bun/production compatibility.
+
+Stage Summary:
+- ACCEPTANCE CRITERIA ALL MET:
+  [✓] scanCode() flags BOTH string-concat SQLi (SQLI-001) and AWS key (SEC-AWS-KEY); clean code = 0 findings
+  [✓] scanCode() returns code-vulns + secrets merged and deduped (verified: 5 findings across sqli+secret+xss, no duplicates)
+  [✓] bun test = 79 pass, 0 fail (per-detector positive+negative, incl. TASK 1 regressions)
+  [✓] No Math.random() feeds a user-facing fact (only decorative particles + engine detection logic)
+  [✓] Threat map: unknown IPs return null (honest "origin unknown"), known ranges return real geo, feed/counters driven by real ThreatEvent rows
+  [✓] Dev-login returns 403 in production; test proves it
+  [✓] bun run lint = 0 errors; bun run build = success
+- BONUS: fixed a real infinite-loop bug in path-traversal.ts that would hang any scan containing a `../` payload

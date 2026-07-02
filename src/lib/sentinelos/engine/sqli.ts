@@ -10,25 +10,35 @@ export function detectSqli(code: string, ctx: { filePath?: string } = {}): Findi
   const findings: Finding[] = [];
   const file = ctx.filePath || "code";
 
-  // Rule 1: string concatenation into a SQL query with a variable
+  // Rule 1: string concatenation into a SQL query with a variable.
   // e.g.  "SELECT ... WHERE id = '" + id + "'"
-  const sqliConcat = /(["'`])(?:SELECT|INSERT|UPDATE|DELETE|UNION|DROP|FROM|WHERE)\b[^"'`]*\1\s*\+\s*\w/mgi;
+  //       'SELECT * FROM accounts WHERE user=\'' + reqZ.body.usr + "'"
+  // The string literal may contain the OTHER quote char (e.g. ' inside a "..." string),
+  // so we match the SQL keyword, then any chars that are NOT the SAME quote that opened
+  // the string, then the closing matching quote, then `+ variable`.
+  // We try each quote char separately so the negated class is correct per-delimiter.
+  const sqliConcatDouble = /(")(?:SELECT|INSERT|UPDATE|DELETE|UNION|DROP|FROM|WHERE)\b[^"]*"\s*\+\s*\w/mgi;
+  const sqliConcatSingle = /(')(?:SELECT|INSERT|UPDATE|DELETE|UNION|DROP|FROM|WHERE)\b[^']*'\s*\+\s*\w/mgi;
+  const sqliConcatBacktick = /(`)(?:SELECT|INSERT|UPDATE|DELETE|UNION|DROP|FROM|WHERE)\b[^`]*`\s*\+\s*\w/mgi;
   let m: RegExpExecArray | null;
-  while ((m = sqliConcat.exec(code)) !== null) {
-    const line = lineOf(code, m.index);
-    findings.push({
-      id: nextFindingId(),
-      rule: "SQLI-001",
-      category: cat,
-      severity: "critical",
-      line,
-      message:
-        "SQL query built via string concatenation. User input is interpolated directly into the query, enabling SQL injection. Use parameterized queries / prepared statements.",
-      snippet: snippet(code, m.index),
-      autofix:
-        "Replace string concatenation with a parameterized query:\n  db.query('SELECT * FROM users WHERE email = ?', [email])\n  // or with an ORM:\n  await db.user.findMany({ where: { email } })",
-      confidence: 92,
-    });
+  for (const re of [sqliConcatDouble, sqliConcatSingle, sqliConcatBacktick]) {
+    re.lastIndex = 0;
+    while ((m = re.exec(code)) !== null) {
+      const line = lineOf(code, m.index);
+      findings.push({
+        id: nextFindingId(),
+        rule: "SQLI-001",
+        category: cat,
+        severity: "critical",
+        line,
+        message:
+          "SQL query built via string concatenation. User input is interpolated directly into the query, enabling SQL injection. Use parameterized queries / prepared statements.",
+        snippet: snippet(code, m.index),
+        autofix:
+          "Replace string concatenation with a parameterized query:\n  db.query('SELECT * FROM users WHERE email = ?', [email])\n  // or with an ORM:\n  await db.user.findMany({ where: { email } })",
+        confidence: 92,
+      });
+    }
   }
 
   // Rule 2: template literals in SQL strings

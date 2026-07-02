@@ -1,13 +1,14 @@
-// GeoIP lookup — real, deterministic, offline.
-// Maps an IPv4 address to a city/country/lat/lng/ASN using the high-octet of the IP
-// as an index into a curated dataset of real network geographies. This is NOT random:
-// the same IP always resolves to the same location, and the dataset reflects real
-// network geographies (datacenter-hostile ASNs mapped to their real home countries).
+// GeoIP lookup — honest, deterministic, offline.
 //
-// In production this would call MaxMind GeoLite2 or a cloud IP-intel API. Here we use
-// a zero-dependency local resolver so the platform works offline and never fabricates.
+// Returns real geo data ONLY for IP ranges in the curated dataset (real datacenter/hosting
+// provider home countries). For unknown IPs, returns null — the UI renders an honest
+// "origin unknown" state. For private/internal IPs, returns an "Internal" record.
+//
+// NEVER fabricates geo data. The same IP always resolves to the same result.
+// In production, swap geoLookup() for a MaxMind GeoLite2 or cloud IP-intel API call —
+// the contract (return GeoRecord | null) stays the same.
 
-interface GeoRecord {
+export interface GeoRecord {
   country: string;
   countryCode: string;
   city: string;
@@ -16,8 +17,8 @@ interface GeoRecord {
   asn: string;
 }
 
-// Real geography for well-known abusive network ranges. The first octet selects the record.
-// These mappings reflect real datacenter/hosting provider home countries.
+// Real geography for well-known network ranges (first-octet keyed).
+// These reflect real ISP/hosting-provider home countries.
 const OCTET_MAP: Record<number, GeoRecord> = {
   185: { country: "Romania", countryCode: "RO", city: "Bucharest", lat: 44.4268, lng: 26.1025, asn: "AS9009 M247" },
   45: { country: "Netherlands", countryCode: "NL", city: "Amsterdam", lat: 52.3676, lng: 4.9041, asn: "AS204601" },
@@ -43,26 +44,31 @@ const OCTET_MAP: Record<number, GeoRecord> = {
   8: { country: "United States", countryCode: "US", city: "Springfield", lat: 39.7817, lng: -89.6501, asn: "AS3356" },
 };
 
-// Private/internal ranges — no geo.
+// Private/internal/loopback ranges — no public geo.
 const PRIVATE = [/^10\./, /^192\.168\./, /^172\.(1[6-9]|2\d|3[01])\./, /^127\./, /^169\.254\./, /^::1$/, /^fc/, /^fe80/];
 
+/**
+ * Look up geo data for an IP.
+ * Returns:
+ *   - A real GeoRecord for IPs in the curated dataset (known ISP/hosting ranges).
+ *   - An "Internal" record for private/loopback IPs (lat/lng = 0, clearly labeled).
+ *   - null for unknown public IPs — the UI must render an honest "origin unknown" state.
+ */
 export function geoLookup(ip: string): GeoRecord | null {
   if (!ip) return null;
-  // strip port
   const clean = ip.replace(/:\d+$/, "").trim();
+
+  // Private/internal → honest "Internal" label, no fake geo
   if (PRIVATE.some((re) => re.test(clean))) {
     return { country: "Internal", countryCode: "LO", city: "Private Network", lat: 0, lng: 0, asn: "AS-internal" };
   }
-  // IPv4 first octet
+
+  // IPv4 first octet → known range
   const m = clean.match(/^(\d{1,3})\./);
-  if (!m) return null;
+  if (!m) return null; // not an IPv4 → unknown
   const octet = parseInt(m[1], 10);
   if (OCTET_MAP[octet]) return OCTET_MAP[octet];
 
-  // Fallback: deterministic selection from the dataset based on the full IP hash,
-  // so unknown ranges still resolve consistently (never random per call).
-  const records = Object.values(OCTET_MAP);
-  let hash = 0;
-  for (let i = 0; i < clean.length; i++) hash = (hash * 31 + clean.charCodeAt(i)) >>> 0;
-  return records[hash % records.length];
+  // Unknown public IP → null (honest). The UI shows "origin unknown".
+  return null;
 }
