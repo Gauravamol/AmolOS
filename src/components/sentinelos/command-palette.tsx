@@ -4,7 +4,7 @@ import { useSentinel } from "@/lib/sentinelos/store";
 import type { ModuleId } from "@/lib/sentinelos/types";
 import {
   LayoutDashboard, Code2, ScanSearch, Globe2, Bug, KeyRound, Bot, Building2,
-  Search, CornerDownLeft, ArrowUp, ArrowDown,
+  Activity, Search, CornerDownLeft, ArrowUp, ArrowDown,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
@@ -25,6 +25,7 @@ const ITEMS: { id: ModuleId; label: string; icon: any; hint: string }[] = [
   { id: "secrets", label: "Secret Detection", icon: KeyRound, hint: "Scan for leaks" },
   { id: "agents", label: "AI Security Agents", icon: Bot, hint: "Autonomous defense" },
   { id: "enterprise", label: "Enterprise", icon: Building2, hint: "Tenants & compliance" },
+  { id: "soc", label: "Security Operations Center", icon: Activity, hint: "Unified live SOC" },
 ];
 
 const EASE = [0.16, 1, 0.3, 1] as const;

@@ -118,6 +118,7 @@ model Organization {
   memberships Membership[]
   workspaces  Workspace[]
   projects    Project[]
+  repositories Repository[]
   apiKeys     ApiKey[]
   sdkConfigs  SdkConfig[]
   roles       Role[]
@@ -222,8 +223,11 @@ model Project {
   name            String
   slug            String
   repo            String?
+  repositoryId    String?
+  repository      Repository?      @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   language        String           @default("typescript")
   score           Int              @default(0)
+  status          String           @default("draft") // draft | connected | active | archived
   createdAt       DateTime         @default(now())
 
   scans           Scan[]
@@ -231,6 +235,63 @@ model Project {
   secrets         SecretFinding[]
 
   @@unique([organizationId, slug])
+}
+
+/// A connected GitHub repository. Linked to a Project (1:1 optional).
+model Repository {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  githubId        String       @unique
+  fullName        String       // owner/name
+  owner           String
+  name            String
+  defaultBranch   String       @default("main")
+  private         Boolean      @default(false)
+  webhookSecret   String       // HMAC secret for webhook validation
+  webhookId       String?      // GitHub webhook id once registered
+  url             String?
+  lastSyncedAt    DateTime?
+  connectedById   String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  projects        Project[]
+  webhookEvents   WebhookEvent[]
+
+  @@unique([organizationId, fullName])
+}
+
+/// Incoming GitHub webhook events (immutable log).
+model WebhookEvent {
+  id              String    @id @default(cuid())
+  repositoryId    String
+  repository      Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  eventType       String    // push | pull_request | security_advisory | dependabot_alert
+  deliveryId      String?   // X-GitHub-Delivery id
+  payload         String    // JSON string
+  processed       Boolean   @default(false)
+  result          String?   // summary of processing
+  receivedAt      DateTime  @default(now())
+
+  @@index([repositoryId])
+  @@index([receivedAt])
+}
+
+/// Finding lifecycle history — every state transition is recorded (immutable audit).
+model FindingTransition {
+  id           String   @id @default(cuid())
+  findingType  String   // vulnerability | secret
+  findingId    String
+  fromStatus   String
+  toStatus     String
+  reason       String?
+  actorId      String?
+  actorLabel   String
+  createdAt    DateTime @default(now())
+
+  @@index([findingId])
+  @@index([createdAt])
 }
 
 model Scan {

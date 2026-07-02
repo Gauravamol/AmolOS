@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   LayoutDashboard, Code2, ScanSearch, Globe2, Bug, KeyRound, Bot, Building2,
-  Search, Bell, Menu, X, ChevronRight, Activity, Shield, Command,
+  Search, Bell, Menu, X, ChevronRight, Activity, Shield, Command, LogIn, LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -19,6 +19,7 @@ const NAV: { id: ModuleId; label: string; icon: any; short: string }[] = [
   { id: "secrets", label: "Secrets", icon: KeyRound, short: "Secrets" },
   { id: "agents", label: "AI Agents", icon: Bot, short: "Agents" },
   { id: "enterprise", label: "Enterprise", icon: Building2, short: "Org" },
+  { id: "soc", label: "SOC", icon: Activity, short: "SOC" },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -160,12 +161,29 @@ function SidebarContent({ active, onSelect }: { active: ModuleId; onSelect: (m: 
 function TopBar() {
   const { setSidebarOpen, setPaletteOpen, activeThreats } = useSentinel();
   const [now, setNow] = useState("");
+  const [identity, setIdentity] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
   useEffect(() => {
     const tick = () =>
       setNow(new Date().toLocaleTimeString("en-US", { hour12: false }));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
+  }, []);
+
+  // Resolve identity on mount + poll (so login/logout reflects immediately)
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const r = await fetch("/api/identity/me");
+        const d = await r.json();
+        if (active) { setIdentity(d); setLoading(false); }
+      } catch { if (active) setLoading(false); }
+    };
+    load();
+    const id = setInterval(load, 30000);
+    return () => { active = false; clearInterval(id); };
   }, []);
 
   return (
@@ -233,22 +251,79 @@ function TopBar() {
             <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-accent-orange ring-2 ring-[#0d0d10]" />
           </button>
 
-          {/* User */}
-          <div className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2 py-1 ring-1 ring-white/[0.06]">
-            <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-white/90 to-white/60 text-[10px] font-bold text-black">
-              PO
-            </div>
-            <div className="hidden leading-tight sm:block">
-              <p className="text-[12px] font-medium">Platform Owner</p>
-              <p className="text-[10px] text-muted-foreground">owner@amolos.dev</p>
-            </div>
-          </div>
+          {/* User / Auth */}
+          <UserMenu identity={identity} loading={loading} onAuthChange={() => { setLoading(true); }} />
         </div>
       </div>
 
       {/* Threat ticker — subtle, below the top bar */}
       <ThreatTicker />
     </header>
+  );
+}
+
+/** Identity-aware user menu: shows Sign In when public, user avatar + Sign Out when authed. */
+function UserMenu({ identity, loading, onAuthChange }: { identity: any; loading: boolean; onAuthChange: () => void }) {
+  const [signingIn, setSigningIn] = useState(false);
+  const authed = identity?.authenticated;
+  const user = identity?.user;
+  const initials = user?.name ? user.name.split(" ").map((n: string) => n[0]).join("").slice(0, 2).toUpperCase() : user?.email?.slice(0, 2).toUpperCase() || "PO";
+
+  const handleSignIn = async () => {
+    setSigningIn(true);
+    try {
+      const r = await fetch("/api/auth/dev-login", { method: "POST" });
+      if (r.ok) {
+        onAuthChange();
+        window.location.reload();
+      }
+    } catch { /* ignore */ }
+    setSigningIn(false);
+  };
+
+  const handleSignOut = async () => {
+    await fetch("/api/auth/signout", { method: "POST" });
+    onAuthChange();
+    window.location.reload();
+  };
+
+  if (loading) {
+    return <div className="h-8 w-8 rounded-lg bg-white/[0.03] shimmer" />;
+  }
+
+  if (!authed) {
+    return (
+      <button
+        onClick={handleSignIn}
+        disabled={signingIn}
+        className="glass-solid flex items-center gap-2 rounded-xl px-3.5 py-1.5 text-[12px] font-medium text-foreground transition-all hover:bg-white/[0.34] disabled:opacity-50"
+      >
+        <LogIn className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline">{signingIn ? "Signing in…" : "Sign in"}</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-2 rounded-lg glass-solid px-2 py-1">
+        <div className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-white/90 to-white/60 text-[10px] font-bold text-black">
+          {initials}
+        </div>
+        <div className="hidden leading-tight sm:block">
+          <p className="text-[12px] font-medium">{user?.name || "User"}</p>
+          <p className="text-[10px] text-muted-foreground">{user?.email}</p>
+        </div>
+      </div>
+      <button
+        onClick={handleSignOut}
+        className="rounded-lg p-1.5 text-muted-foreground hover:bg-white/[0.05] hover:text-foreground transition-colors"
+        aria-label="Sign out"
+        title="Sign out"
+      >
+        <LogOut className="h-4 w-4" />
+      </button>
+    </div>
   );
 }
 

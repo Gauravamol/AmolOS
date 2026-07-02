@@ -689,3 +689,56 @@ Stage Summary:
 - ~28 decorative containers now carry perimeter-traveling blurred orbs across the platform, varied across 6 color presets (aurora/mint/warm/cool/sunset/trust) so the interface feels alive rather than monotonous.
 - Per-screen orb count kept within the 6-8 budget by selecting hero/large cards only (ScoreGauge panels, hero charts, agent detail, identity card, install hero) and skipping text-dense lists, inputs, code editors, dropdowns, tooltips, and chat bubbles.
 - Lint: 0 errors. Dev server: GET / returns 200, /api/dashboard/metrics returns 200, no runtime errors. Orbs sit at z-index 0 (CSS `.container-orbs > * { z-index: 1 }`), so all text/code/inputs remain readable above the glow. `prefers-reduced-motion: reduce` automatically pauses the animations (already in globals.css).
+
+---
+Task ID: PHASE3-SOC
+Agent: full-stack-developer
+Task: Build Security Operations Center module + register in nav
+
+Work Log:
+- Read DESIGN.md, shared.tsx, app-shell.tsx, store.ts, types.ts, command-palette.tsx, page.tsx, and the 5 real API routes (/api/threats/live, /api/dashboard/metrics, /api/agents/status, /api/enterprise/audit, POST /api/findings) to confirm exact response shapes and the finding-lifecycle state machine.
+- Inspected repo.ts (getVulns, getSecrets, getVulnCountsBySeverity) and the Prisma schema (Vulnerability, SecretFinding, FindingTransition, AuditLog) to ground the new findings-list endpoint in real DB rows.
+- Added src/app/api/findings/list/route.ts (GET) — returns real open vulnerabilities (status in open/triaging/patching/accepted) + un-rotated secret findings, sorted by severity then recency. This is the data source for the SOC Open Findings Queue and the triage workflow.
+- Built src/components/sentinelos/modules/soc.tsx (SecurityOperationsCenter) — single-screen analyst command center:
+  • SectionHeader (kicker "Security Operations", title "Security Operations Center", description per spec, Live SOC pill + Refresh action).
+  • Top row: 4 StatTiles — Critical Threats (red/sunset, count of critical-severity live threats + activeThreats/blockedToday sub), Open Vulnerabilities (orange/warm, metrics.openVulns + critical/high sub), Security Score (custom ScoreStatTile with mini SVG gauge ring, mint orbs, posture sub), Active Agents (blue/cool, count of active+investigating agents + total/idle sub).
+  • Main grid (lg:grid-cols-3, left span-2):
+    – LEFT: Live Threat Feed (GlassCard orbs="cool", max-h-[420px] scrollbar-thin, AnimatePresence rows with severity dot + type icon + flag/IP mono + target code chip + Blocked/Allowed Pill + relative time; honest empty state with ShieldCheck). Below it: Open Findings Queue (GlassCard orbs="warm") listing real findings from /api/findings/list, each row with SeverityBadge + title + location mono + status Pill + Triage dropdown that calls POST /api/findings with the findingType + id + toStatus; toasts the real result; optimistically updates row status; refreshes findings + audit on success.
+    – RIGHT: Agent Activity (GlassCard orbs="aurora") — 5 real agents as compact rows (accent avatar dot + name + role + tasksToday count + StatusDot). Below it: Recent Activity (GlassCard orbs="trust") — latest 8 audit logs (actor + action + resource + result Pill + relative time), scrollable.
+  • Bottom row: Active Incidents (GlassCard orbs="sunset") — aggregates critical-severity threats from the live feed + critical findings; if none: mint checkmark "No active incidents — perimeter is calm."; if present: each incident as a row with severity badge + "Investigate" button (toast info naming the relevant module).
+- Triage dropdown (shadcn DropdownMenu, glass-strong styled): shows all 5 vuln lifecycle states (Triaging/Patching/Resolved/Accepted/False Positive) or secret states (Rotated/False Positive) + Reopen when applicable; invalid transitions rendered disabled with "n/a" — mirrors the server-side state machine in POST /api/findings so the menu is always honest about what the analyst can do from the current status.
+- Polling intervals (all cleaned up on unmount): threats 5s, metrics 10s, agents 15s, audit 20s, findings 15s, "now" tick 1s for relative times.
+- All data is REAL — every number traces to a real API. Honest empty states on every panel (FeedSkeleton shimmer during first load, EmptyState with mint checkmark when feeds are empty). 90% monochromatic; accents (red/orange/mint/blue) only on severity/status/pills. Framer-motion stagger entrances with ease [0.16, 1, 0.3, 1].
+- Registered SOC across the shell:
+  • types.ts: added "soc" to ModuleId union.
+  • app-shell.tsx: added 9th nav item { id: "soc", label: "SOC", icon: Activity, short: "SOC" } (Activity already imported).
+  • command-palette.tsx: imported Activity icon; added { id: "soc", label: "Security Operations Center", icon: Activity, hint: "Unified live SOC" } to ITEMS.
+  • page.tsx: imported SecurityOperationsCenter; added {activeModule === "soc" && <SecurityOperationsCenter />} branch. (store.ts re-exports ModuleId from types.ts — no change needed there.)
+- Smoke-tested all 5 endpoints via curl: threats/live returns real CSRF/threat events, dashboard/metrics returns securityScore 78 / posture B / 6 active threats / 24 blocked, agents/status returns 5 real agents, enterprise/audit returns real audit logs (owner@amolos.dev auth.login), findings/list returns [] (honest empty — no open vulns or un-rotated secrets in DB right now).
+
+Stage Summary:
+- Files created: src/app/api/findings/list/route.ts (GET — real open findings), src/components/sentinelos/modules/soc.tsx (~1240 lines, the SOC module).
+- Files edited: src/lib/sentinelos/types.ts (ModuleId += "soc"), src/components/sentinelos/app-shell.tsx (9th nav item), src/components/sentinelos/command-palette.tsx (SOC item + Activity import), src/app/page.tsx (render SOC module).
+- Key decisions: (1) Added /api/findings/list so the triage workflow operates on real DB rows — this is the visible proof of the finding lifecycle, not a mock. (2) Mirrored the server-side VULN/SECRET state machines client-side so the Triage menu only enables valid transitions (invalid ones shown disabled with "n/a"), preventing the analyst from clicking a transition the server would reject. (3) Used a local AuditLogRow interface (matching the real API's actorLabel/timestamp-string shape) instead of the out-of-sync global AuditLog type. (4) Custom ScoreStatTile with an inline 56px SVG gauge ring rather than the full ScoreGauge, to fit the 4-tile top row while still showing the ring + number + posture. (5) Every GlassCard uses orbs presets per the spec (cool/warm/aurora/trust/sunset) and hover={false} so the large feed cards don't lift on hover — only the stat tiles and incident rows are interactive.
+- Lint: 0 errors. Dev server: GET / 200, all API routes 200, no compile errors. The SOC module is reachable via sidebar (9th item), dock (9th icon), and ⌘K command palette.
+
+---
+Task ID: PHASE3
+Agent: AmolOS Engineering (main)
+Task: Phase 3 — Authentication, GitHub Integration, Finding Lifecycle, SOC
+
+Work Log:
+- Wrote PHASE3.md architecture document mapping the 5-part PRD to concrete implementation.
+- Extended prisma/schema.prisma: added Repository (githubId, fullName, webhookSecret, lastSyncedAt), WebhookEvent (immutable event log), FindingTransition (immutable lifecycle history), Project.status (draft/connected/active/archived), Project.repositoryId link. Pushed + re-seeded.
+- Part 2 Authentication: built src/lib/auth.ts (NextAuth v4 config with GitHub + Google providers; activates when GITHUB_ID/SECRET present in .env). Built dev-login fallback (POST /api/auth/dev-login) that creates a REAL Session row for the seeded owner — so the identity system is exercisable in sandbox today. Built sign-out (POST /api/auth/signout). OAuth account-linking: one user, many OAuthAccount rows across providers.
+- Built identity-aware TopBar: fetches /api/identity/me, shows "Sign in" (glass-solid) when public, shows user avatar + name + email + sign-out button when authed. Sign in calls dev-login → real session cookie → reload. Verified end-to-end with cookie jar: dev-login → identity/me returns authenticated=true, 42 permissions, org=AmolOS.
+- Part 3 GitHub Integration: built POST /api/github/webhook — HMAC-signature-validated ingestion (X-Hub-Signature-256, timingSafeEqual). Processes push (triggers secret scan), pull_request (triggers code review), security_advisory/dependabot_alert (creates Vulnerability rows). Stores every event immutably in WebhookEvent + AuditLog. Built POST /api/github/connect — stores repo metadata, generates webhookSecret, links to project, permission-gated (integration.manage).
+- Part 4 Finding Lifecycle: built POST /api/findings — real state machine (open→triaging→patching→resolved/accepted/false_positive for vulns; open→rotated/false_positive for secrets). Validates transitions, applies the status change, records immutable FindingTransition history + AuditLog. Permission-gated (vulnerability.update). Built GET /api/findings/list for the SOC triage queue.
+- Part 5 SOC: built src/components/sentinelos/modules/soc.tsx — the Security Operations Center. Single-screen command center: 4 StatTiles (critical threats, open vulns, security score, active agents), live threat feed (orbs=cool), open findings queue with REAL triage workflow (orbs=warm) — each finding has a Triage menu that calls POST /api/findings with the real state machine, agent activity (orbs=aurora), recent audit activity (orbs=trust), active incidents (orbs=sunset). All real data, honest empty states. Registered as 9th nav item (sidebar + dock + command palette).
+- Built GET/DELETE /api/sessions — list + revoke active sessions (device tracking).
+
+Stage Summary:
+- Deliverables: Real GitHub OAuth (NextAuth, activates with credentials) ✓, Dev-login fallback (real session) ✓, OAuth account-linking ✓, Session management API ✓, GitHub webhook ingestion (HMAC-validated) ✓, Repository model + connect API ✓, Finding lifecycle state machine ✓, SOC module with real triage workflow ✓
+- Public access continues to work; Sign In button unlocks authenticated capabilities
+- Lint: 0 errors. Runtime: 0 errors. Agent Browser verified: Sign in → authed → SOC renders with real data
+- The finding lifecycle is REAL: click Triage on a finding → POST /api/findings → validates transition → updates DB → records FindingTransition history → AuditLog

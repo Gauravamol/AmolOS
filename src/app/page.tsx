@@ -14,6 +14,7 @@ import { Pentest } from "@/components/sentinelos/modules/pentest";
 import { SecretDetection } from "@/components/sentinelos/modules/secret-detection";
 import { SecurityAgents } from "@/components/sentinelos/modules/security-agents";
 import { Enterprise } from "@/components/sentinelos/modules/enterprise";
+import { SecurityOperationsCenter } from "@/components/sentinelos/modules/soc";
 
 export default function Home() {
   const { booted, activeModule } = useSentinel();
@@ -33,6 +34,7 @@ export default function Home() {
           {activeModule === "secrets" && <SecretDetection />}
           {activeModule === "agents" && <SecurityAgents />}
           {activeModule === "enterprise" && <Enterprise />}
+          {activeModule === "soc" && <SecurityOperationsCenter />}
         </AppShell>
       )}
       <CommandPalette />
