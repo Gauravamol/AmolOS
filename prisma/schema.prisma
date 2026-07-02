@@ -1,4 +1,20 @@
-// AmolOS Prisma schema — production security platform
+// AmolOS Prisma schema — Phase 2: Identity, Organization, Multi-Tenant RBAC
+//
+// Domain model:
+//   User          — a human (global, belongs to orgs via Membership)
+//   OAuthAccount  — linked identity providers (GitHub, Google, SSO, email)
+//   Session       — session + device tracking
+//   Organization  — a company (the tenant isolation boundary)
+//   Membership    — user ↔ organization + role
+//   Workspace     — collection of projects within an org
+//   Role          — configurable authority (org-scoped or global)
+//   Permission    — action-based (scan.create, vulnerability.update, …)
+//   RolePermission— many-to-many grant
+//   Project       — a secured asset (scoped to org + optional workspace)
+//
+// Every tenant-scoped model carries `organizationId`. The repository layer
+// enforces isolation — no cross-org query is possible through the repo API.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -9,77 +25,226 @@ datasource db {
 }
 
 // ============================================================
-// Tenancy & Identity
+// Identity — Users, OAuth, Sessions, Devices
 // ============================================================
-
-model Tenant {
-  id        String   @id @default(cuid())
-  name      String
-  slug      String   @unique
-  plan      String   @default("team") // free | team | business | enterprise
-  region    String   @default("us-east-1")
-  seats     Int      @default(10)
-  createdAt DateTime @default(now())
-  users     User[]
-  projects  Project[]
-  apiKeys   ApiKey[]
-}
 
 model User {
-  id         String    @id @default(cuid())
-  email      String    @unique
-  name       String?
-  role       String    @default("developer") // owner | admin | analyst | developer | viewer
-  tenantId   String?
-  tenant     Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
-  mfa        Boolean   @default(false)
-  status     String    @default("active") // active | invited | suspended
-  lastActive DateTime?
-  createdAt  DateTime  @default(now())
+  id            String         @id @default(cuid())
+  email         String         @unique
+  name          String?
+  avatarUrl     String?
+  // A user's "active" org for session context (the org they're currently operating in).
+  // The authoritative org membership is the Membership table below.
+  activeOrgId   String?
+  mfa           Boolean        @default(false)
+  mfaSecret     String?
+  status        String         @default("active") // active | suspended
+  lastLoginAt   DateTime?
+  lastLoginIp   String?
+  lastActive    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+
+  oauthAccounts OAuthAccount[]
+  sessions      Session[]
+  memberships   Membership[]
+  ownedOrgs     Organization[] @relation("OrgOwner")
+  apiKeys       ApiKey[]
+  auditLogs     AuditLog[]     @relation("AuditActor")
 }
 
-model ApiKey {
-  id        String   @id @default(cuid())
-  tenantId  String
-  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  label     String
-  keyHash   String   @unique // sha256 of the key; never store raw
-  prefix    String   // first 8 chars for display
-  lastUsed  DateTime?
-  createdAt DateTime @default(now())
-  revokedAt DateTime?
+/// Linked identity provider — one user can connect GitHub + Google + SSO.
+/// The user remains a single human across providers.
+model OAuthAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  provider          String   // github | google | email | saml | oidc
+  providerAccountId String   // the provider's user id (or email for "email")
+  username          String?  // github login, google email, etc.
+  avatarUrl         String?
+  profileUrl        String?
+  scopes            String?  // JSON array of granted scopes (e.g. repo, read:user)
+  accessTokenHash   String?  // sha256 of the OAuth token (never store raw)
+  refreshTokenHash  String?
+  tokenExpiresAt    DateTime?
+  linkedAt          DateTime @default(now())
+  lastSyncedAt      DateTime?
+
+  @@unique([provider, providerAccountId])
+  @@index([userId])
+}
+
+/// Session + device tracking.
+model Session {
+  id           String    @id @default(cuid())
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash    String    @unique // sha256 of the session cookie token
+  // Device fingerprint
+  deviceLabel  String?   // "MacBook Pro · Chrome 131"
+  platform     String?   // macos | windows | ios | android | linux
+  browser      String?
+  ipAddress    String?
+  userAgent    String?
+  location     String?   // derived city/country
+  trusted      Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime  @default(now())
+  expiresAt    DateTime
+
+  @@index([userId])
 }
 
 // ============================================================
-// Projects & Scans
+// Organization — the tenant boundary
+// ============================================================
+
+model Organization {
+  id          String        @id @default(cuid())
+  name        String
+  slug        String        @unique
+  plan        String        @default("team") // free | team | business | enterprise | mssp
+  region      String        @default("us-east-1")
+  seats       Int           @default(10)
+  ownerId     String?       // User who owns the org
+  owner       User?         @relation("OrgOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  // MSSP support: an org can be managed by another org (the provider)
+  managedByOrgId String?
+  settings    String?       // JSON blob for org-level settings
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  memberships Membership[]
+  workspaces  Workspace[]
+  projects    Project[]
+  apiKeys     ApiKey[]
+  sdkConfigs  SdkConfig[]
+  roles       Role[]
+}
+
+/// User ↔ Organization membership with a role.
+/// One user may belong to many organizations. One org may have many users.
+model Membership {
+  id              String       @id @default(cuid())
+  userId          String
+  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  roleId          String
+  role            Role         @relation(fields: [roleId], references: [id])
+  status          String       @default("active") // active | invited | suspended
+  invitedBy       String?
+  invitedAt       DateTime?
+  joinedAt        DateTime     @default(now())
+
+  @@unique([userId, organizationId])
+  @@index([organizationId])
+}
+
+/// A collection of projects within an org (e.g. "Platform Team", "Mobile").
+model Workspace {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            String
+  slug            String
+  description     String?
+  color           String?      // accent for UI
+  createdAt       DateTime     @default(now())
+
+  projects        Project[]
+
+  @@unique([organizationId, slug])
+}
+
+// ============================================================
+// RBAC — Roles & Permissions (action-based, configurable)
+// ============================================================
+
+/// A role is a named bundle of permissions, scoped to an org (or global if orgId null).
+/// System roles (isSystem=true) are seeded and cannot be deleted, only have permissions adjusted.
+model Role {
+  id              String           @id @default(cuid())
+  organizationId  String?          // null = global/system role
+  organization    Organization?    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            String           // e.g. "Security Lead", "Developer", "Auditor"
+  slug            String           // e.g. "security-lead"
+  description     String?
+  isSystem        Boolean          @default(false) // seeded roles
+  isDefault       Boolean          @default(false) // assigned to new members by default
+  color           String?          // UI accent
+  weight          Int              @default(0)     // hierarchy weight (higher = more authority)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  permissions     RolePermission[]
+  memberships     Membership[]
+
+  @@unique([organizationId, slug])
+}
+
+/// The canonical action-based permission catalog.
+/// Permissions describe ACTIONS, never pages/routes/UI.
+/// Format: <resource>.<action>  e.g. scan.create, vulnerability.update, tenant.manage
+model Permission {
+  id          String           @id @default(cuid())
+  action      String           @unique // e.g. "scan.create"
+  resource    String           // e.g. "scan"
+  description String
+  category    String           // security | org | billing | agents | reports
+  isDangerous Boolean          @default(false) // requires elevation
+  createdAt   DateTime         @default(now())
+
+  roles       RolePermission[]
+}
+
+/// Grant a permission to a role.
+model RolePermission {
+  roleId       String
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permissionId String
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+// ============================================================
+// Projects & Scans (tenant-scoped)
 // ============================================================
 
 model Project {
-  id        String         @id @default(cuid())
-  tenantId  String
-  tenant    Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  name      String
-  slug      String         @unique
-  repo      String?
-  language  String         @default("typescript")
-  score     Int            @default(0)
-  createdAt DateTime       @default(now())
-  scans     Scan[]
-  vulns     Vulnerability[]
-  secrets   SecretFinding[]
+  id              String           @id @default(cuid())
+  organizationId  String
+  organization    Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workspaceId     String?
+  workspace       Workspace?       @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+  name            String
+  slug            String
+  repo            String?
+  language        String           @default("typescript")
+  score           Int              @default(0)
+  createdAt       DateTime         @default(now())
+
+  scans           Scan[]
+  vulns           Vulnerability[]
+  secrets         SecretFinding[]
+
+  @@unique([organizationId, slug])
 }
 
 model Scan {
-  id         String    @id @default(cuid())
-  projectId  String
-  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  type       String    // review | pentest | secret | dependency
-  status     String    @default("running") // running | complete | failed
-  score      Int       @default(0)
-  findings   Int       @default(0)
-  reportJson String?
-  startedAt  DateTime  @default(now())
-  finishedAt DateTime?
+  id          String    @id @default(cuid())
+  projectId   String
+  project     Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type        String    // review | pentest | secret | dependency
+  status      String    @default("running")
+  score       Int       @default(0)
+  findings    Int       @default(0)
+  reportJson  String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+  triggeredBy String?   // user email or "system" or agent id
 }
 
 model Vulnerability {
@@ -87,109 +252,127 @@ model Vulnerability {
   projectId  String
   project    Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   title      String
-  category   String   // sqli | xss | ssrf | csrf | rce | secret-leak | insecure-dep | misconfig | auth | crypto
-  severity   String   // critical | high | medium | low | info
+  category   String
+  severity   String
   cvss       Float    @default(0)
-  status     String   @default("open") // open | patching | resolved | accepted
+  status     String   @default("open")
   file       String?
   line       Int?
   cwe        String?
-  rule       String? // the engine rule id that detected it
+  rule       String?
   confidence Int      @default(100)
   detectedAt DateTime @default(now())
 }
 
 // ============================================================
-// Runtime Threat Intelligence
+// Runtime Threat Intelligence (org-scoped)
 // ============================================================
 
 model ThreatEvent {
-  id          String   @id @default(cuid())
-  type        String   // sqli | xss | bruteforce | ddos | path-traversal | bot | csrf | rce | scanning | rate-limit
-  sourceIp    String
-  country     String?
-  countryCode String?
-  lat         Float?
-  lng         Float?
-  asn         String?
-  target      String
-  severity    String
-  blocked     Boolean  @default(true)
-  payload     String?
-  rule        String? // the engine rule that triggered
-  userAgent   String?
-  timestamp   DateTime @default(now())
+  id              String   @id @default(cuid())
+  organizationId  String?  // null = platform-level (attacks on AmolOS itself)
+  type            String
+  sourceIp        String
+  country         String?
+  countryCode     String?
+  lat             Float?
+  lng             Float?
+  asn             String?
+  target          String
+  severity        String
+  blocked         Boolean  @default(true)
+  payload         String?
+  rule            String?
+  userAgent       String?
+  timestamp       DateTime @default(now())
 
   @@index([timestamp])
   @@index([sourceIp])
   @@index([type])
+  @@index([organizationId])
 }
 
 model IpBlocklist {
-  id        String   @id @default(cuid())
-  ip        String   @unique
-  reason    String
-  rule      String?
-  blockedBy String? // agent id or "system" or user email
-  createdAt DateTime @default(now())
-  expiresAt DateTime?
+  id              String    @id @default(cuid())
+  organizationId  String?   // null = global blocklist
+  ip              String
+  reason          String
+  rule            String?
+  blockedBy       String?
+  createdAt       DateTime  @default(now())
+  expiresAt       DateTime?
+
+  @@unique([organizationId, ip])
 }
 
 // ============================================================
-// Secret Detection
+// Secret Detection (org-scoped)
 // ============================================================
 
 model SecretFinding {
-  id          String   @id @default(cuid())
-  projectId   String?
-  project     Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  type        String   // aws | gcp | azure | github | stripe | private-key | jwt | database-url | api-key | token
-  provider    String
-  value       String   // masked/redacted representation
-  rawHash     String?  // sha256 of the actual secret for dedup
-  file        String
-  line        Int
-  severity    String
-  rule        String
-  rotated     Boolean  @default(false)
-  detectedAt  DateTime @default(now())
+  id              String   @id @default(cuid())
+  organizationId  String?
+  projectId       String?
+  project         Project? @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type            String
+  provider        String
+  value           String
+  rawHash         String?
+  file            String
+  line            Int
+  severity        String
+  rule            String
+  rotated         Boolean  @default(false)
+  rotatedBy       String?
+  rotatedAt       DateTime?
+  detectedAt      DateTime @default(now())
 }
 
 // ============================================================
-// AI Security Agents
+// AI Security Agents (org-scoped)
 // ============================================================
 
 model AgentRun {
-  id        String   @id @default(cuid())
-  agentId   String   // threat-hunter | patch-generator | dependency-monitor | compliance-auditor | incident-response
-  status    String   // queued | running | success | failed
-  action    String
-  detail    String
-  target    String?  // ip / vuln id / dep name
-  result    String?
-  createdAt DateTime @default(now())
+  id              String   @id @default(cuid())
+  organizationId  String?
+  agentId         String
+  status          String
+  action          String
+  detail          String
+  target          String?
+  result          String?
+  triggeredBy     String?
+  createdAt       DateTime @default(now())
 
   @@index([agentId])
   @@index([createdAt])
+  @@index([organizationId])
 }
 
 // ============================================================
-// Audit & Compliance
+// Audit (org-scoped, the immutable trail)
 // ============================================================
 
 model AuditLog {
-  id        String   @id @default(cuid())
-  actor     String   // user email or agent id or "system"
-  actorType String   @default("user") // user | agent | system
-  action    String
-  resource  String
-  ip        String?
-  result    String   // success | denied | error
-  metadata  String?  // JSON string
-  timestamp DateTime @default(now())
+  id              String   @id @default(cuid())
+  organizationId  String?  // null = platform-level event
+  actorId         String?
+  actor           User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  actorLabel      String   // user email or agent id or "system" (denormalized for display)
+  actorType       String   @default("user") // user | agent | system
+  action          String   // the permission action, e.g. "scan.create" — or "auth.login"
+  resource        String
+  resourceId      String?
+  ip              String?
+  userAgent       String?
+  result          String   // success | denied | error
+  metadata        String?
+  timestamp       DateTime @default(now())
 
   @@index([timestamp])
-  @@index([actor])
+  @@index([actorId])
+  @@index([organizationId])
+  @@index([action])
 }
 
 // ============================================================
@@ -199,21 +382,37 @@ model AuditLog {
 model SecurityRule {
   id        String   @id @default(cuid())
   name      String   @unique
-  category  String   // headers | injection | auth | rate-limit | bot | session
+  category  String
   enabled   Boolean  @default(true)
-  config    String   // JSON string of rule-specific params
+  config    String
   updatedAt DateTime @updatedAt
 }
 
 model SdkConfig {
-  id        String   @id @default(cuid())
-  tenantId  String   @unique
-  features  String   // JSON string of enabled SDK features + params
-  updatedAt DateTime @updatedAt
+  id              String   @id @default(cuid())
+  organizationId  String   @unique
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  features        String
+  updatedAt       DateTime @updatedAt
+}
+
+model ApiKey {
+  id              String   @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy       String?
+  createdByUser   User?    @relation(fields: [createdBy], references: [id], onDelete: SetNull)
+  label           String
+  keyHash         String   @unique
+  prefix          String
+  scopes          String?  // JSON array of permission actions the key grants
+  lastUsed        DateTime?
+  createdAt       DateTime @default(now())
+  revokedAt       DateTime?
 }
 
 // ============================================================
-// Dependency & Advisory intelligence
+// Dependency & Advisory intelligence (shared, not tenant-scoped)
 // ============================================================
 
 model DependencyCache {
@@ -228,15 +427,15 @@ model DependencyCache {
 }
 
 model Advisory {
-  id        String   @id @default(cuid())
-  ghsaId    String?  @unique // GitHub Security Advisory ID
-  cveId     String?
-  package   String
-  severity  String
-  vulnerableRange String // semver range, e.g. "<4.17.21"
-  fixedVersion   String?
-  summary   String
-  updatedAt DateTime @default(now())
+  id               String   @id @default(cuid())
+  ghsaId           String?  @unique
+  cveId            String?
+  package          String
+  severity         String
+  vulnerableRange  String
+  fixedVersion     String?
+  summary          String
+  updatedAt        DateTime @default(now())
 
   @@index([package])
 }

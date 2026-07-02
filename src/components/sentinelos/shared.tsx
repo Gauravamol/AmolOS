@@ -18,11 +18,15 @@ export function GlassCard({
   hover = true,
   delay = 0,
   reactive = true,
+  elevation,
+  shadow,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & {
   hover?: boolean;
   delay?: number;
   reactive?: boolean;
+  elevation?: 1 | 2 | 3 | 4;
+  shadow?: "blue" | "purple" | "mint" | "orange" | "red";
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -46,6 +50,8 @@ export function GlassCard({
         "rounded-2xl",
         hover ? "glass-float" : "glass",
         reactive && "glass-reactive",
+        elevation && `solid-${elevation}`,
+        shadow && `shadow-${shadow}`,
         className
       )}
       {...(props as any)}

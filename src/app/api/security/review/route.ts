@@ -124,7 +124,7 @@ function cweFor(cat: string): string {
 
 async function getInternalProjectId(): Promise<string | undefined> {
   try {
-    const p = await db.project.findUnique({ where: { slug: "sentinelos-console" } });
+    const p = await db.project.findFirst({ where: { slug: "sentinelos-console" } });
     return p?.id;
   } catch {
     return undefined;

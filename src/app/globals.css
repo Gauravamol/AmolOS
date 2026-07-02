@@ -130,12 +130,17 @@
   }
   body {
     @apply bg-background text-foreground;
-    /* Deep graphite gradient — soft ambient depth, no harsh edges */
+    /* Deep graphite base with premium blurry color orbs — soft ambient depth */
     background-color: #08080a;
     background-image:
+      /* Premium blurry color orbs — subtle, drifting, never neon */
+      radial-gradient(ellipse 50% 40% at 15% 15%, rgba(10, 132, 255, 0.08), transparent 60%),
+      radial-gradient(ellipse 45% 35% at 85% 20%, rgba(191, 90, 242, 0.06), transparent 60%),
+      radial-gradient(ellipse 40% 30% at 75% 85%, rgba(48, 209, 88, 0.05), transparent 60%),
+      radial-gradient(ellipse 35% 25% at 25% 80%, rgba(255, 159, 10, 0.04), transparent 60%),
+      /* Graphite depth layers */
       radial-gradient(ellipse 120% 80% at 20% 0%, rgba(40, 42, 55, 0.6), transparent 50%),
-      radial-gradient(ellipse 100% 70% at 80% 100%, rgba(30, 32, 45, 0.5), transparent 50%),
-      radial-gradient(ellipse 80% 60% at 50% 50%, rgba(25, 27, 38, 0.3), transparent 70%);
+      radial-gradient(ellipse 100% 70% at 80% 100%, rgba(30, 32, 45, 0.5), transparent 50%);
     background-attachment: fixed;
     overflow-x: hidden;
   }
@@ -266,6 +271,101 @@
   .glass-reactive > * {
     position: relative;
     z-index: 1;
+  }
+
+  /* ===== 3D SOLID ELEVATION (layered physical depth) ===== */
+  /* Solid-1: subtle lift — cards resting on the surface */
+  .solid-1 {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      inset 0 -0.5px 0 0 rgba(0, 0, 0, 0.2),
+      0 1px 2px 0 rgba(0, 0, 0, 0.2),
+      0 4px 12px -4px rgba(0, 0, 0, 0.35);
+  }
+  /* Solid-2: medium lift — floating panels, dock */
+  .solid-2 {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.18),
+      inset 0 -0.5px 0 0 rgba(0, 0, 0, 0.2),
+      0 2px 4px 0 rgba(0, 0, 0, 0.2),
+      0 8px 24px -6px rgba(0, 0, 0, 0.45);
+  }
+  /* Solid-3: high lift — modals, popovers, command palette */
+  .solid-3 {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.2),
+      inset 0 -0.5px 0 0 rgba(0, 0, 0, 0.2),
+      0 4px 8px 0 rgba(0, 0, 0, 0.25),
+      0 16px 48px -8px rgba(0, 0, 0, 0.55);
+  }
+  /* Solid-4: maximum lift — hero elements, boot overlay */
+  .solid-4 {
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.25),
+      0 8px 16px 0 rgba(0, 0, 0, 0.3),
+      0 32px 80px -12px rgba(0, 0, 0, 0.65);
+  }
+
+  /* ===== MINIMAL COLORFUL SHADOWS (tinted, soft, never neon) ===== */
+  .shadow-blue {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      0 4px 16px -4px rgba(10, 132, 255, 0.15);
+  }
+  .shadow-purple {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      0 4px 16px -4px rgba(191, 90, 242, 0.15);
+  }
+  .shadow-mint {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      0 4px 16px -4px rgba(48, 209, 88, 0.15);
+  }
+  .shadow-orange {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      0 4px 16px -4px rgba(255, 159, 10, 0.15);
+  }
+  .shadow-red {
+    box-shadow:
+      inset 0 0.5px 0 0 rgba(255, 255, 255, 0.16),
+      0 4px 16px -4px rgba(255, 69, 58, 0.15);
+  }
+
+  /* ===== PREMIUM SOLID SURFACE (for 3D icons, badges, avatars) ===== */
+  .solid-surface {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+    border: 0.5px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.15),
+      0 2px 6px 0 rgba(0, 0, 0, 0.25);
+  }
+  .solid-surface-blue {
+    background: linear-gradient(135deg, rgba(10, 132, 255, 0.18), rgba(10, 132, 255, 0.06));
+    border: 0.5px solid rgba(10, 132, 255, 0.2);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.15),
+      0 2px 8px 0 rgba(10, 132, 255, 0.15);
+  }
+  .solid-surface-purple {
+    background: linear-gradient(135deg, rgba(191, 90, 242, 0.18), rgba(191, 90, 242, 0.06));
+    border: 0.5px solid rgba(191, 90, 242, 0.2);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.15),
+      0 2px 8px 0 rgba(191, 90, 242, 0.15);
+  }
+  .solid-surface-mint {
+    background: linear-gradient(135deg, rgba(48, 209, 88, 0.18), rgba(48, 209, 88, 0.06));
+    border: 0.5px solid rgba(48, 209, 88, 0.2);
+    box-shadow:
+      inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+      inset 0 -1px 0 0 rgba(0, 0, 0, 0.15),
+      0 2px 8px 0 rgba(48, 209, 88, 0.15);
   }
 
   /* ===== ACCENT HELPERS (use sparingly) ===== */

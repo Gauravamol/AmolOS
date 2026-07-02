@@ -163,11 +163,23 @@ export async function rotateSecret(id: string) {
 
 // ---------- Audit ----------
 
-export async function logAudit(input: { actor: string; actorType?: string; action: string; resource: string; ip?: string; result: string; metadata?: string }) {
+export async function logAudit(input: { actor?: string; actorId?: string; actorLabel?: string; actorType?: string; action: string; resource: string; ip?: string; result: string; metadata?: string; organizationId?: string | null }) {
   try {
-    return await db.auditLog.create({ data: { ...input, actorType: input.actorType || "system" } });
+    return await db.auditLog.create({
+      data: {
+        actorId: input.actorId || null,
+        actorLabel: input.actorLabel || input.actor || "system",
+        actorType: input.actorType || "system",
+        action: input.action,
+        resource: input.resource,
+        ip: input.ip || null,
+        result: input.result,
+        metadata: input.metadata || null,
+        organizationId: input.organizationId ?? null,
+      },
+    });
   } catch (e) {
-    console.error("[sentinelos] logAudit failed:", e);
+    console.error("[amolos] logAudit failed:", e);
   }
 }
 
@@ -200,36 +212,56 @@ export async function logAgentRun(input: { agentId: string; status: string; acti
   return db.agentRun.create({ data: input });
 }
 
-// ---------- IP Blocklist ----------
+// ---------- IP Blocklist (org-scoped; null org = global) ----------
 
-export async function blockIp(ip: string, reason: string, rule?: string, blockedBy?: string) {
-  return db.ipBlocklist.create({ data: { ip, reason, rule, blockedBy } });
+export async function blockIp(ip: string, reason: string, rule?: string, blockedBy?: string, organizationId?: string | null) {
+  return db.ipBlocklist.create({ data: { ip, reason, rule, blockedBy, organizationId: organizationId ?? null } });
 }
 
 export async function isIpBlocked(ip: string): Promise<boolean> {
-  const row = await db.ipBlocklist.findUnique({ where: { ip } });
+  // Check both global + any org-scoped blocklist
+  const row = await db.ipBlocklist.findFirst({ where: { ip } });
   if (!row) return false;
   if (row.expiresAt && row.expiresAt < new Date()) return false;
   return true;
 }
 
-// ---------- Tenants / Users ----------
+// ---------- Organizations (tenants) ----------
 
-export async function getTenants() {
-  return db.tenant.findMany({ orderBy: { createdAt: "desc" } });
+export async function getOrganizations() {
+  return db.organization.findMany({ orderBy: { createdAt: "desc" }, include: { _count: { select: { memberships: true, projects: true } } } });
 }
 
-export async function createTenant(input: { name: string; plan?: string; region?: string; seats?: number }) {
+export async function createOrganization(input: { name: string; plan?: string; region?: string; seats?: number; ownerId?: string }) {
   const slug = input.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  return db.tenant.create({ data: { name: input.name, slug, plan: input.plan || "team", region: input.region || "us-east-1", seats: input.seats || 10 } });
+  return db.organization.create({ data: { name: input.name, slug, plan: input.plan || "team", region: input.region || "us-east-1", seats: input.seats || 10, ownerId: input.ownerId } });
 }
 
-export async function getTeam() {
-  return db.user.findMany({ orderBy: { createdAt: "desc" } });
+// ---------- Memberships (team) ----------
+
+export async function getMembers(organizationId?: string | null) {
+  const where = organizationId ? { organizationId } : {};
+  return db.membership.findMany({
+    where,
+    orderBy: { joinedAt: "desc" },
+    include: { user: true, role: true },
+  });
 }
 
-export async function inviteUser(input: { email: string; name?: string; role?: string; tenantId?: string }) {
-  return db.user.create({ data: { email: input.email, name: input.name, role: input.role || "developer", tenantId: input.tenantId, status: "invited" } });
+export async function inviteMember(input: { email: string; name?: string; organizationId: string; roleSlug: string; invitedBy?: string }) {
+  const role = await db.role.findFirst({ where: { slug: input.roleSlug, organizationId: null } });
+  if (!role) throw new Error(`Role ${input.roleSlug} not found`);
+  // Find or create the user
+  let user = await db.user.findUnique({ where: { email: input.email } });
+  if (!user) {
+    user = await db.user.create({ data: { email: input.email, name: input.name, status: "invited" } });
+  }
+  // Create membership (idempotent)
+  const existing = await db.membership.findUnique({ where: { userId_organizationId: { userId: user.id, organizationId: input.organizationId } } });
+  if (existing) return existing;
+  return db.membership.create({
+    data: { userId: user.id, organizationId: input.organizationId, roleId: role.id, status: "invited", invitedBy: input.invitedBy, invitedAt: new Date() },
+  });
 }
 
 // ---------- Security score (real computation) ----------

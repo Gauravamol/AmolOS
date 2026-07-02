@@ -1,0 +1,1406 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+     4→import { motion } from "framer-motion";
+     5→import { toast } from "sonner";
+     6→import {
+     7→  Building2, Users, ScrollText, ShieldCheck, KeyRound, Plus, UserPlus,
+     8→  Search, Download, Check, X, Fingerprint, Crown, Globe, Lock, Clock,
+     9→  FileCheck, AlertTriangle, Settings2, Server, ChevronRight, UserCog,
+    10→  Loader2, Inbox, Plug, Mail,
+    11→} from "lucide-react";
+    12→import {
+    13→  Bar, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
+    14→} from "recharts";
+    15→import { Input } from "@/components/ui/input";
+    16→import { Switch } from "@/components/ui/switch";
+    17→import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+    18→import {
+    19→  Table, TableHeader, TableBody, TableRow, TableHead, TableCell,
+    20→} from "@/components/ui/table";
+    21→import {
+    22→  Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
+    23→  DialogFooter,
+    24→} from "@/components/ui/dialog";
+    25→import {
+    26→  Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
+    27→} from "@/components/ui/select";
+    28→import { Label } from "@/components/ui/label";
+    29→import {
+    30→  Tooltip as UiTooltip, TooltipContent, TooltipProvider, TooltipTrigger,
+    31→} from "@/components/ui/tooltip";
+    32→import {
+    33→  GlassCard, SectionHeader, Pill, ScoreGauge, GlassButton, StatTile,
+    34→} from "@/components/sentinelos/shared";
+    35→import { COMPLIANCE_FRAMEWORKS } from "@/lib/sentinelos/data";
+    36→import type {
+    37→  Tenant,
+    38→  TeamMember,
+    39→  AuditLog,
+    40→  ComplianceFramework,
+    41→} from "@/lib/sentinelos/types";
+    42→import { cn } from "@/lib/utils";
+    43→
+    44→/* =====================================================================
+    45→   Liquid Glass — AmolOS Enterprise Control Plane
+    46→   Visual language: Apple VisionOS × Linear. 90% monochrome, sparing accents.
+    47→   All data logic + real mutations preserved from the prior rewrite.
+    48→   ===================================================================== */
+    49→
+    50→/* ---------- tone mappings (new Pill palette: default|blue|purple|mint|orange|red) ---------- */
+    51→const PLAN_TONE: Record<Tenant["plan"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+    52→  free: "default",
+    53→  team: "default",
+    54→  business: "blue",
+    55→  enterprise: "mint",
+    56→};
+    57→const ROLE_TONE: Record<TeamMember["role"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+    58→  owner: "orange",
+    59→  admin: "purple",
+    60→  analyst: "blue",
+    61→  developer: "default",
+    62→  viewer: "default",
+    63→};
+    64→const STATUS_TONE: Record<TeamMember["status"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+    65→  active: "mint",
+    66→  invited: "orange",
+    67→  suspended: "red",
+    68→};
+    69→const COMPLIANCE_TONE: Record<ComplianceFramework["status"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+    70→  compliant: "mint",
+    71→  warning: "orange",
+    72→  "non-compliant": "red",
+    73→};
+    74→const RESULT_TONE: Record<AuditLog["result"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+    75→  success: "mint",
+    76→  denied: "red",
+    77→  error: "orange",
+    78→};
+    79→
+    80→const scoreClass = (s: number) =>
+    81→  s >= 90 ? "text-accent-mint" : s >= 80 ? "text-accent-blue" : s >= 70 ? "text-accent-orange" : "text-accent-red";
+    82→
+    83→const initials = (name: string) =>
+    84→  (name || "?").split(/\s+/).map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
+    85→
+    86→const fmtTime = (ts: number | string | Date | null | undefined) => {
+    87→  if (!ts) return "—";
+    88→  const d = ts instanceof Date ? ts : new Date(ts);
+    89→  if (Number.isNaN(d.getTime())) return "—";
+    90→  return d.toLocaleString("en-US", {
+    91→    month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    92→  });
+    93→};
+    94→
+    95→const fmtRelative = (ts: number | string | Date | null | undefined) => {
+    96→  if (!ts) return "never";
+    97→  const d = ts instanceof Date ? ts : new Date(ts);
+    98→  if (Number.isNaN(d.getTime())) return "never";
+    99→  const diff = Date.now() - d.getTime();
+   100→  const s = Math.round(diff / 1000);
+   101→  if (s < 60) return `${s}s ago`;
+   102→  const m = Math.round(s / 60);
+   103→  if (m < 60) return `${m}m ago`;
+   104→  const h = Math.round(m / 60);
+   105→  if (h < 24) return `${h}h ago`;
+   106→  const days = Math.round(h / 24);
+   107→  if (days < 30) return `${days}d ago`;
+   108→  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+   109→};
+   110→
+   111→/* ---------- RBAC matrix (real policy definition — reference data) ---------- */
+   112→const RBAC_PERMISSIONS = ["read", "write", "deploy", "manage", "admin"] as const;
+   113→const RBAC_MATRIX: Record<TeamMember["role"], Record<string, boolean>> = {
+   114→  owner:     { read: true, write: true, deploy: true, manage: true, admin: true },
+   115→  admin:     { read: true, write: true, deploy: true, manage: true, admin: false },
+   116→  analyst:   { read: true, write: true, deploy: false, manage: false, admin: false },
+   117→  developer: { read: true, write: true, deploy: true, manage: false, admin: false },
+   118→  viewer:    { read: true, write: false, deploy: false, manage: false, admin: false },
+   119→};
+   120→
+   121→/* ---------- SSO providers (reference data; integration NOT implemented) ----------
+   122→ * SSO is not yet wired (no NextAuth provider configured server-side), so every
+   123→ * Configure button is honestly DISABLED with a tooltip rather than firing a fake toast.
+   124→ */
+   125→const SSO_PROVIDERS = [
+   126→  { id: "saml", name: "SAML 2.0", desc: "Enterprise SSO via identity provider metadata.", icon: KeyRound },
+   127→  { id: "oidc", name: "OIDC", desc: "OpenID Connect for modern auth flows.", icon: Lock },
+   128→  { id: "google", name: "Google Workspace", desc: "Domain-restricted Google sign-in.", icon: Globe },
+   129→  { id: "entra", name: "Microsoft Entra", desc: "Azure AD / Entra ID federation.", icon: Building2 },
+   130→  { id: "okta", name: "Okta", desc: "Okta Workforce Identity integration.", icon: ShieldCheck },
+   131→] as const;
+   132→
+   133→const ENTERPRISE_TABS = [
+   134→  { id: "tenants", label: "Tenants", icon: Building2 },
+   135→  { id: "team", label: "Team & RBAC", icon: Users },
+   136→  { id: "audit", label: "Audit Logs", icon: ScrollText },
+   137→  { id: "compliance", label: "Compliance", icon: FileCheck },
+   138→  { id: "sso", label: "SSO", icon: KeyRound },
+   139→] as const;
+   140→
+   141→const EASE = [0.16, 1, 0.3, 1] as const;
+   142→
+   143→/* =====================================================================
+   144→   Enterprise — main export
+   145→   ===================================================================== */
+   146→export function Enterprise() {
+   147→  return (
+   148→    <section className="space-y-6">
+   149→      <SectionHeader
+   150→        kicker="Enterprise"
+   151→        title="Enterprise Control Plane"
+   152→        description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running AmolOS across the org."
+   153→        icon={Building2}
+   154→      />
+   155→
+   156→      <Tabs defaultValue="tenants" className="w-full">
+   157→        <TabsList className="glass h-auto flex-wrap gap-1 rounded-2xl p-1.5">
+   158→          {ENTERPRISE_TABS.map((t) => (
+   159→            <TabsTrigger
+   160→              key={t.id}
+   161→              value={t.id}
+   162→              className="rounded-xl px-3.5 py-1.5 text-[13px] font-medium data-[state=active]:glass-active data-[state=active]:text-foreground"
+   163→            >
+   164→              <t.icon className="h-[15px] w-[15px]" />
+   165→              {t.label}
+   166→            </TabsTrigger>
+   167→          ))}
+   168→        </TabsList>
+   169→
+   170→        <TabsContent value="tenants" className="mt-4"><TenantsTab /></TabsContent>
+   171→        <TabsContent value="team" className="mt-4"><TeamTab /></TabsContent>
+   172→        <TabsContent value="audit" className="mt-4"><AuditTab /></TabsContent>
+   173→        <TabsContent value="compliance" className="mt-4"><ComplianceTab /></TabsContent>
+   174→        <TabsContent value="sso" className="mt-4"><SsoTab /></TabsContent>
+   175→      </Tabs>
+   176→    </section>
+   177→  );
+   178→}
+   179→
+   180→/* ---------- tab transition wrapper ---------- */
+   181→function TabPanel({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
+   182→  return (
+   183→    <motion.div
+   184→      initial={{ opacity: 0, y: 8 }}
+   185→      animate={{ opacity: 1, y: 0 }}
+   186→      transition={{ duration: 0.42, delay, ease: EASE }}
+   187→    >
+   188→      {children}
+   189→    </motion.div>
+   190→  );
+   191→}
+   192→
+   193→/* ---------- loading + empty states ---------- */
+   194→function LoadingState({ label = "Loading…" }: { label?: string }) {
+   195→  return (
+   196→    <div className="flex items-center justify-center gap-2.5 py-16 text-muted-foreground">
+   197→      <Loader2 className="h-4 w-4 animate-spin text-accent-blue" />
+   198→      <span className="text-sm">{label}</span>
+   199→    </div>
+   200→  );
+   201→}
+   202→
+   203→function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+   204→  return (
+   205→    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+   206→      <div className="rounded-full bg-red-500/[0.08] p-2.5 ring-1 ring-red-500/20">
+   207→        <AlertTriangle className="h-4 w-4 text-accent-red" />
+   208→      </div>
+   209→      <p className="text-sm text-muted-foreground">{message}</p>
+   210→      {onRetry && (
+   211→        <GlassButton variant="default" onClick={onRetry} className="px-3 py-1.5 text-xs">
+   212→          <Plug className="h-3.5 w-3.5" /> Retry
+   213→        </GlassButton>
+   214→      )}
+   215→    </div>
+   216→  );
+   217→}
+   218→
+   219→function EmptyState({
+   220→  icon: Icon,
+   221→  title,
+   222→  description,
+   223→  action,
+   224→}: {
+   225→  icon: React.ComponentType<{ className?: string }>;
+   226→  title: string;
+   227→  description: string;
+   228→  action?: React.ReactNode;
+   229→}) {
+   230→  return (
+   231→    <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+   232→      <div className="rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.08]">
+   233→        <Icon className="h-5 w-5 text-muted-foreground" />
+   234→      </div>
+   235→      <div className="space-y-1.5">
+   236→        <p className="text-sm font-semibold tracking-tight">{title}</p>
+   237→        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
+   238→      </div>
+   239→      {action && <div className="mt-1">{action}</div>}
+   240→    </div>
+   241→  );
+   242→}
+   243→
+   244→/* =====================================================================
+   245→   1. Tenants — REAL: GET/POST /api/enterprise/tenants
+   246→   ===================================================================== */
+   247→function TenantsTab() {
+   248→  const [tenants, setTenants] = useState<Tenant[] | null>(null);
+   249→  const [loadError, setLoadError] = useState<string | null>(null);
+   250→  const [createOpen, setCreateOpen] = useState(false);
+   251→  const [creating, setCreating] = useState(false);
+   252→  const [form, setForm] = useState<{ name: string; plan: Tenant["plan"]; region: string; seats: string }>({
+   253→    name: "",
+   254→    plan: "team",
+   255→    region: "us-east-1",
+   256→    seats: "10",
+   257→  });
+   258→
+   259→  const fetchTenants = useCallback(async () => {
+   260→    setLoadError(null);
+   261→    try {
+   262→      const res = await fetch("/api/enterprise/tenants", { cache: "no-store" });
+   263→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   264→      const data = await res.json();
+   265→      setTenants(Array.isArray(data.tenants) ? (data.tenants as Tenant[]) : []);
+   266→    } catch (e) {
+   267→      setLoadError(e instanceof Error ? e.message : "Failed to load tenants");
+   268→      setTenants([]);
+   269→    }
+   270→  }, []);
+   271→
+   272→  useEffect(() => {
+   273→    void fetchTenants();
+   274→  }, [fetchTenants]);
+   275→
+   276→  const totals = useMemo(() => {
+   277→    const list = tenants ?? [];
+   278→    const seats = list.reduce((a, t) => a + (t.seats ?? 0), 0);
+   279→    const used = list.reduce((a, t) => a + (t.usedSeats ?? 0), 0);
+   280→    const projects = list.reduce((a, t) => a + (t.projects ?? 0), 0);
+   281→    const avg = list.length ? Math.round(list.reduce((a, t) => a + (t.score ?? 0), 0) / list.length) : 0;
+   282→    return { seats, used, projects, avg };
+   283→  }, [tenants]);
+   284→
+   285→  const submitCreate = async () => {
+   286→    if (!form.name.trim()) {
+   287→      toast.error("Tenant name is required");
+   288→      return;
+   289→    }
+   290→    const seatsNum = Number(form.seats);
+   291→    if (!Number.isFinite(seatsNum) || seatsNum < 1 || seatsNum > 10000) {
+   292→      toast.error("Seats must be a number between 1 and 10,000");
+   293→      return;
+   294→    }
+   295→    setCreating(true);
+   296→    try {
+   297→      const res = await fetch("/api/enterprise/tenants", {
+   298→        method: "POST",
+   299→        headers: { "Content-Type": "application/json" },
+   300→        body: JSON.stringify({
+   301→          name: form.name.trim(),
+   302→          plan: form.plan,
+   303→          region: form.region.trim() || "us-east-1",
+   304→          seats: seatsNum,
+   305→        }),
+   306→      });
+   307→      const data = await res.json().catch(() => ({}));
+   308→      if (!res.ok || !data.tenant) {
+   309→        throw new Error(data.error || `HTTP ${res.status}`);
+   310→      }
+   311→      toast.success("Tenant provisioned", {
+   312→        description: `${data.tenant.name} created in ${data.tenant.region}.`,
+   313→      });
+   314→      setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" });
+   315→      setCreateOpen(false);
+   316→      await fetchTenants();
+   317→    } catch (e) {
+   318→      toast.error("Failed to create tenant", {
+   319→        description: e instanceof Error ? e.message : "Unknown error",
+   320→      });
+   321→    } finally {
+   322→      setCreating(false);
+   323→    }
+   324→  };
+   325→
+   326→  return (
+   327→    <TabPanel>
+   328→      <div className="space-y-4">
+   329→        {/* quick stats */}
+   330→        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+   331→          <StatTile
+   332→            label="Tenants"
+   333→            value={tenants?.length ?? 0}
+   334→            icon={Building2}
+   335→            accent="blue"
+   336→            sub="Across all plans"
+   337→          />
+   338→          <StatTile
+   339→            label="Seats used"
+   340→            value={`${totals.used}/${totals.seats}`}
+   341→            icon={Users}
+   342→            accent="mint"
+   343→            sub="Pool utilization"
+   344→          />
+   345→          <StatTile
+   346→            label="Projects"
+   347→            value={totals.projects}
+   348→            icon={Server}
+   349→            accent="purple"
+   350→            sub="Isolated workspaces"
+   351→          />
+   352→          <StatTile
+   353→            label="Avg score"
+   354→            value={totals.avg || "—"}
+   355→            icon={ShieldCheck}
+   356→            accent={totals.avg >= 85 ? "mint" : totals.avg ? "orange" : "default"}
+   357→            sub="Across tenants"
+   358→          />
+   359→        </div>
+   360→
+   361→        <GlassCard hover={false} className="p-0">
+   362→          {/* table header bar */}
+   363→          <div className="flex items-center justify-between gap-3 px-5 py-4">
+   364→            <div className="space-y-0.5">
+   365→              <h3 className="text-sm font-semibold tracking-tight">Tenants</h3>
+   366→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   367→                {tenants ? tenants.length : "—"} provisioned
+   368→              </p>
+   369→            </div>
+   370→            <GlassButton
+   371→              variant="primary"
+   372→              onClick={() => setCreateOpen(true)}
+   373→              className="px-3.5 py-2 text-[13px]"
+   374→            >
+   375→              <Plus className="h-3.5 w-3.5" /> New tenant
+   376→            </GlassButton>
+   377→          </div>
+   378→
+   379→          <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" }); }}>
+   380→            <DialogContent className="glass-strong rounded-2xl">
+   381→              <DialogHeader>
+   382→                <DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+   383→                  <span className="rounded-lg bg-white/[0.06] p-1.5 ring-1 ring-white/[0.08]">
+   384→                    <Building2 className="h-4 w-4 text-accent-blue" />
+   385→                  </span>
+   386→                  Provision new tenant
+   387→                </DialogTitle>
+   388→                <DialogDescription className="text-sm leading-relaxed">
+   389→                  Creates an isolated tenant with its own RBAC scope, API keys and seat pool. This action is recorded in the audit log.
+   390→                </DialogDescription>
+   391→              </DialogHeader>
+   392→              <div className="space-y-4 py-2">
+   393→                <div className="space-y-2">
+   394→                  <Label htmlFor="tenant-name">Tenant name</Label>
+   395→                  <Input
+   396→                    id="tenant-name"
+   397→                    placeholder="Acme Security"
+   398→                    value={form.name}
+   399→                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+   400→                    onKeyDown={(e) => e.key === "Enter" && submitCreate()}
+   401→                  />
+   402→                </div>
+   403→                <div className="grid gap-4 sm:grid-cols-2">
+   404→                  <div className="space-y-2">
+   405→                    <Label htmlFor="tenant-plan">Plan</Label>
+   406→                    <Select value={form.plan} onValueChange={(v) => setForm((f) => ({ ...f, plan: v as Tenant["plan"] }))}>
+   407→                      <SelectTrigger id="tenant-plan" className="w-full"><SelectValue /></SelectTrigger>
+   408→                      <SelectContent>
+   409→                        <SelectItem value="free">Free — 1 project, 3 seats</SelectItem>
+   410→                        <SelectItem value="team">Team — 10 projects, 10 seats</SelectItem>
+   411→                        <SelectItem value="business">Business — unlimited, 50 seats</SelectItem>
+   412→                        <SelectItem value="enterprise">Enterprise — custom, SSO+SCIM</SelectItem>
+   413→                      </SelectContent>
+   414→                    </Select>
+   415→                  </div>
+   416→                  <div className="space-y-2">
+   417→                    <Label htmlFor="tenant-seats">Seats</Label>
+   418→                    <Input
+   419→                      id="tenant-seats"
+   420→                      type="number"
+   421→                      min={1}
+   422→                      max={10000}
+   423→                      value={form.seats}
+   424→                      onChange={(e) => setForm((f) => ({ ...f, seats: e.target.value }))}
+   425→                    />
+   426→                  </div>
+   427→                </div>
+   428→                <div className="space-y-2">
+   429→                  <Label htmlFor="tenant-region">Region</Label>
+   430→                  <Select value={form.region} onValueChange={(v) => setForm((f) => ({ ...f, region: v }))}>
+   431→                    <SelectTrigger id="tenant-region" className="w-full"><SelectValue /></SelectTrigger>
+   432→                    <SelectContent>
+   433→                      <SelectItem value="us-east-1">us-east-1</SelectItem>
+   434→                      <SelectItem value="us-west-2">us-west-2</SelectItem>
+   435→                      <SelectItem value="eu-central-1">eu-central-1</SelectItem>
+   436→                      <SelectItem value="ap-southeast-1">ap-southeast-1</SelectItem>
+   437→                    </SelectContent>
+   438→                  </Select>
+   439→                </div>
+   440→              </div>
+   441→              <DialogFooter>
+   442→                <GlassButton variant="ghost" onClick={() => setCreateOpen(false)} disabled={creating} className="px-3.5 py-2 text-[13px]">
+   443→                  Cancel
+   444→                </GlassButton>
+   445→                <GlassButton variant="primary" onClick={submitCreate} disabled={creating} className="px-3.5 py-2 text-[13px]">
+   446→                  {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+   447→                  {creating ? "Provisioning…" : "Provision tenant"}
+   448→                </GlassButton>
+   449→              </DialogFooter>
+   450→            </DialogContent>
+   451→          </Dialog>
+   452→
+   453→          {tenants === null && !loadError && <LoadingState label="Loading tenants…" />}
+   454→          {loadError && tenants !== null && (
+   455→            <ErrorState message={`Failed to load tenants: ${loadError}`} onRetry={fetchTenants} />
+   456→          )}
+   457→          {tenants !== null && !loadError && tenants.length === 0 && (
+   458→            <EmptyState
+   459→              icon={Inbox}
+   460→              title="No tenants yet"
+   461→              description="Create your first tenant to start isolating projects, members and security policies."
+   462→              action={
+   463→                <GlassButton variant="primary" onClick={() => setCreateOpen(true)} className="px-3.5 py-2 text-[13px]">
+   464→                  <Plus className="h-3.5 w-3.5" /> Create your first tenant
+   465→                </GlassButton>
+   466→              }
+   467→            />
+   468→          )}
+   469→          {tenants !== null && tenants.length > 0 && (
+   470→            <div className="overflow-x-auto scrollbar-thin">
+   471→              <Table>
+   472→                <TableHeader>
+   473→                  <TableRow className="border-white/[0.06] hover:bg-transparent">
+   474→                    <TableHead className="pl-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Tenant</TableHead>
+   475→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Plan</TableHead>
+   476→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Seats</TableHead>
+   477→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Projects</TableHead>
+   478→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Score</TableHead>
+   479→                    <TableHead className="pr-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Region</TableHead>
+   480→                  </TableRow>
+   481→                </TableHeader>
+   482→                <TableBody>
+   483→                  {tenants.map((t) => {
+   484→                    const seats = t.seats ?? 0;
+   485→                    const used = t.usedSeats ?? 0;
+   486→                    const pct = seats > 0 ? Math.min(100, Math.round((used / seats) * 100)) : 0;
+   487→                    return (
+   488→                      <TableRow key={t.id} className="border-white/[0.06]">
+   489→                        <TableCell className="pl-5 py-3.5">
+   490→                          <div className="flex items-center gap-3">
+   491→                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.05] text-[11px] font-semibold tabular-nums ring-1 ring-white/[0.08]">
+   492→                              {initials(t.name)}
+   493→                            </div>
+   494→                            <div className="min-w-0">
+   495→                              <p className="truncate text-sm font-medium tracking-tight">{t.name}</p>
+   496→                              <p className="truncate text-[11px] tabular-nums text-muted-foreground">{t.id}</p>
+   497→                            </div>
+   498→                          </div>
+   499→                        </TableCell>
+   500→                        <TableCell>
+   501→                          <Pill tone={PLAN_TONE[t.plan] ?? "default"}>{t.plan}</Pill>
+   502→                        </TableCell>
+   503→                        <TableCell>
+   504→                          <div className="flex w-32 flex-col gap-1.5">
+   505→                            <span className="text-xs tabular-nums">
+   506→                              <span className="font-medium">{used}</span>
+   507→                              <span className="text-muted-foreground"> / {seats}</span>
+   508→                            </span>
+   509→                            <div
+   510→                              className="h-1 overflow-hidden rounded-full bg-white/[0.06]"
+   511→                              role="progressbar"
+   512→                              aria-label={`Seats ${used} of ${seats}`}
+   513→                              aria-valuenow={used}
+   514→                              aria-valuemin={0}
+   515→                              aria-valuemax={seats}
+   516→                            >
+   517→                              <motion.div
+   518→                                className={cn(
+   519→                                  "h-full rounded-full",
+   520→                                  pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-orange-400" : "bg-emerald-400"
+   521→                                )}
+   522→                                initial={{ width: 0 }}
+   523→                                animate={{ width: `${pct}%` }}
+   524→                                transition={{ duration: 0.8, ease: EASE }}
+   525→                              />
+   526→                            </div>
+   527→                          </div>
+   528→                        </TableCell>
+   529→                        <TableCell className="text-sm tabular-nums">{t.projects ?? 0}</TableCell>
+   530→                        <TableCell>
+   531→                          {t.score ? (
+   532→                            <span className={cn("text-sm font-semibold tabular-nums", scoreClass(t.score))}>
+   533→                              {t.score}
+   534→                            </span>
+   535→                          ) : (
+   536→                            <span className="text-sm text-muted-foreground">—</span>
+   537→                          )}
+   538→                        </TableCell>
+   539→                        <TableCell className="pr-5">
+   540→                          <span className="text-xs tabular-nums text-muted-foreground">{t.region || "—"}</span>
+   541→                        </TableCell>
+   542→                      </TableRow>
+   543→                    );
+   544→                  })}
+   545→                </TableBody>
+   546→              </Table>
+   547→            </div>
+   548→          )}
+   549→        </GlassCard>
+   550→      </div>
+   551→    </TabPanel>
+   552→  );
+   553→}
+   554→
+   555→/* =====================================================================
+   556→   2. Team & RBAC — REAL: GET/POST /api/enterprise/team
+   557→   ===================================================================== */
+   558→
+   559→type DbUser = {
+   560→  id: string;
+   561→  email: string;
+   562→  name?: string | null;
+   563→  role: string;
+   564→  tenantId?: string | null;
+   565→  mfa: boolean;
+   566→  status: string;
+   567→  lastActive?: string | Date | null;
+   568→  createdAt?: string | Date;
+   569→};
+   570→
+   571→function mapUserToMember(u: DbUser): TeamMember {
+   572→  const role = (["owner", "admin", "analyst", "developer", "viewer"] as const).includes(u.role as TeamMember["role"])
+   573→    ? (u.role as TeamMember["role"])
+   574→    : "viewer";
+   575→  const status = (["active", "invited", "suspended"] as const).includes(u.status as TeamMember["status"])
+   576→    ? (u.status as TeamMember["status"])
+   577→    : "active";
+   578→  return {
+   579→    id: u.id,
+   580→    name: u.name?.trim() || u.email.split("@")[0] || "Member",
+   581→    email: u.email,
+   582→    role,
+   583→    status,
+   584→    lastActive: u.lastActive ? fmtRelative(u.lastActive) : "never",
+   585→    mfa: !!u.mfa,
+   586→  };
+   587→}
+   588→
+   589→function TeamTab() {
+   590→  const [members, setMembers] = useState<TeamMember[] | null>(null);
+   591→  const [loadError, setLoadError] = useState<string | null>(null);
+   592→  const [inviteOpen, setInviteOpen] = useState(false);
+   593→  const [inviting, setInviting] = useState(false);
+   594→  const [email, setEmail] = useState("");
+   595→  const [name, setName] = useState("");
+   596→  const [role, setRole] = useState<TeamMember["role"]>("developer");
+   597→
+   598→  const fetchTeam = useCallback(async () => {
+   599→    setLoadError(null);
+   600→    try {
+   601→      const res = await fetch("/api/enterprise/team", { cache: "no-store" });
+   602→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   603→      const data = await res.json();
+   604→      const list: DbUser[] = Array.isArray(data.team) ? data.team : [];
+   605→      setMembers(list.map(mapUserToMember));
+   606→    } catch (e) {
+   607→      setLoadError(e instanceof Error ? e.message : "Failed to load team");
+   608→      setMembers([]);
+   609→    }
+   610→  }, []);
+   611→
+   612→  useEffect(() => {
+   613→    void fetchTeam();
+   614→  }, [fetchTeam]);
+   615→
+   616→  const sendInvite = async () => {
+   617→    if (!email.includes("@") || email.length < 5) {
+   618→      toast.error("Enter a valid email address");
+   619→      return;
+   620→    }
+   621→    setInviting(true);
+   622→    try {
+   623→      const res = await fetch("/api/enterprise/team", {
+   624→        method: "POST",
+   625→        headers: { "Content-Type": "application/json" },
+   626→        body: JSON.stringify({
+   627→          email: email.trim(),
+   628→          name: name.trim() || undefined,
+   629→          role,
+   630→        }),
+   631→      });
+   632→      const data = await res.json().catch(() => ({}));
+   633→      if (!res.ok || !data.user) {
+   634→        throw new Error(data.error || `HTTP ${res.status}`);
+   635→      }
+   636→      toast.success("Invitation sent", {
+   637→        description: `${email} added as ${role}. They appear in the team list with status "invited".`,
+   638→      });
+   639→      setEmail("");
+   640→      setName("");
+   641→      setRole("developer");
+   642→      setInviteOpen(false);
+   643→      await fetchTeam();
+   644→    } catch (e) {
+   645→      toast.error("Failed to send invite", {
+   646→        description: e instanceof Error ? e.message : "Unknown error",
+   647→      });
+   648→    } finally {
+   649→      setInviting(false);
+   650→    }
+   651→  };
+   652→
+   653→  return (
+   654→    <TabPanel>
+   655→      <div className="space-y-4">
+   656→        <GlassCard hover={false} className="p-0">
+   657→          <div className="flex items-center justify-between gap-3 px-5 py-4">
+   658→            <div className="space-y-0.5">
+   659→              <h3 className="text-sm font-semibold tracking-tight">Team members</h3>
+   660→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   661→                {members ? members.length : "—"} on the roster
+   662→              </p>
+   663→            </div>
+   664→            <GlassButton
+   665→              variant="primary"
+   666→              onClick={() => setInviteOpen(true)}
+   667→              className="px-3.5 py-2 text-[13px]"
+   668→            >
+   669→              <UserPlus className="h-3.5 w-3.5" /> Invite member
+   670→            </GlassButton>
+   671→          </div>
+   672→
+   673→          <Dialog open={inviteOpen} onOpenChange={(o) => { setInviteOpen(o); if (!o) { setEmail(""); setName(""); setRole("developer"); } }}>
+   674→            <DialogContent className="glass-strong rounded-2xl">
+   675→              <DialogHeader>
+   676→                <DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+   677→                  <span className="rounded-lg bg-white/[0.06] p-1.5 ring-1 ring-white/[0.08]">
+   678→                    <UserPlus className="h-4 w-4 text-accent-blue" />
+   679→                  </span>
+   680→                  Invite team member
+   681→                </DialogTitle>
+   682→                <DialogDescription className="text-sm leading-relaxed">
+   683→                  Creates a member record with status &quot;invited&quot; and the role you pick. The invite is recorded in the audit log.
+   684→                </DialogDescription>
+   685→              </DialogHeader>
+   686→              <div className="space-y-4 py-2">
+   687→                <div className="space-y-2">
+   688→                  <Label htmlFor="invite-email">Email address</Label>
+   689→                  <Input
+   690→                    id="invite-email"
+   691→                    type="email"
+   692→                    placeholder="agent.scully@acme.io"
+   693→                    value={email}
+   694→                    onChange={(e) => setEmail(e.target.value)}
+   695→                    onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+   696→                  />
+   697→                </div>
+   698→                <div className="space-y-2">
+   699→                  <Label htmlFor="invite-name">Display name (optional)</Label>
+   700→                  <Input
+   701→                    id="invite-name"
+   702→                    placeholder="Dana Scully"
+   703→                    value={name}
+   704→                    onChange={(e) => setName(e.target.value)}
+   705→                    onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+   706→                  />
+   707→                </div>
+   708→                <div className="space-y-2">
+   709→                  <Label htmlFor="invite-role">Role</Label>
+   710→                  <Select value={role} onValueChange={(v) => setRole(v as TeamMember["role"])}>
+   711→                    <SelectTrigger id="invite-role" className="w-full">
+   712→                      <SelectValue />
+   713→                    </SelectTrigger>
+   714→                    <SelectContent>
+   715→                      <SelectItem value="owner">Owner — full control</SelectItem>
+   716→                      <SelectItem value="admin">Admin — manage tenants & members</SelectItem>
+   717→                      <SelectItem value="analyst">Analyst — read & triage threats</SelectItem>
+   718→                      <SelectItem value="developer">Developer — ship & deploy</SelectItem>
+   719→                      <SelectItem value="viewer">Viewer — read only</SelectItem>
+   720→                    </SelectContent>
+   721→                  </Select>
+   722→                </div>
+   723→              </div>
+   724→              <DialogFooter>
+   725→                <GlassButton variant="ghost" onClick={() => setInviteOpen(false)} disabled={inviting} className="px-3.5 py-2 text-[13px]">
+   726→                  Cancel
+   727→                </GlassButton>
+   728→                <GlassButton variant="primary" onClick={sendInvite} disabled={inviting} className="px-3.5 py-2 text-[13px]">
+   729→                  {inviting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
+   730→                  {inviting ? "Inviting…" : "Send invite"}
+   731→                </GlassButton>
+   732→              </DialogFooter>
+   733→            </DialogContent>
+   734→          </Dialog>
+   735→
+   736→          {members === null && !loadError && <LoadingState label="Loading team…" />}
+   737→          {loadError && members !== null && (
+   738→            <ErrorState message={`Failed to load team: ${loadError}`} onRetry={fetchTeam} />
+   739→          )}
+   740→          {members !== null && !loadError && members.length === 0 && (
+   741→            <EmptyState
+   742→              icon={Inbox}
+   743→              title="No team members yet"
+   744→              description="Invite your first teammate. They'll appear here with the role you choose."
+   745→              action={
+   746→                <GlassButton variant="primary" onClick={() => setInviteOpen(true)} className="px-3.5 py-2 text-[13px]">
+   747→                  <UserPlus className="h-3.5 w-3.5" /> Invite member
+   748→                </GlassButton>
+   749→              }
+   750→            />
+   751→          )}
+   752→          {members !== null && members.length > 0 && (
+   753→            <div className="overflow-x-auto scrollbar-thin">
+   754→              <Table>
+   755→                <TableHeader>
+   756→                  <TableRow className="border-white/[0.06] hover:bg-transparent">
+   757→                    <TableHead className="pl-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Member</TableHead>
+   758→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Role</TableHead>
+   759→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Status</TableHead>
+   760→                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">MFA</TableHead>
+   761→                    <TableHead className="pr-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Last active</TableHead>
+   762→                  </TableRow>
+   763→                </TableHeader>
+   764→                <TableBody>
+   765→                  {members.map((m) => (
+   766→                    <TableRow key={m.id} className="border-white/[0.06]">
+   767→                      <TableCell className="pl-5 py-3.5">
+   768→                        <div className="flex items-center gap-3">
+   769→                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold ring-1 ring-white/[0.08]">
+   770→                            {initials(m.name)}
+   771→                          </div>
+   772→                          <div className="min-w-0">
+   773→                            <p className="flex items-center gap-1.5 text-sm font-medium tracking-tight">
+   774→                              <span className="truncate">{m.name}</span>
+   775→                              {m.role === "owner" && <Crown className="h-3 w-3 shrink-0 text-accent-orange" />}
+   776→                            </p>
+   777→                            <p className="truncate text-[11px] text-muted-foreground">{m.email}</p>
+   778→                          </div>
+   779→                        </div>
+   780→                      </TableCell>
+   781→                      <TableCell>
+   782→                        <Pill tone={ROLE_TONE[m.role]}>{m.role}</Pill>
+   783→                      </TableCell>
+   784→                      <TableCell>
+   785→                        <span className="inline-flex items-center gap-1.5 text-xs">
+   786→                          <span
+   787→                            className={cn(
+   788→                              "inline-block h-1.5 w-1.5 rounded-full",
+   789→                              m.status === "active" && "bg-emerald-400",
+   790→                              m.status === "invited" && "bg-orange-400",
+   791→                              m.status === "suspended" && "bg-red-400"
+   792→                            )}
+   793→                          />
+   794→                          <span className="text-muted-foreground">{m.status}</span>
+   795→                        </span>
+   796→                      </TableCell>
+   797→                      <TableCell>
+   798→                        {m.mfa ? (
+   799→                          <span className="inline-flex items-center gap-1.5 text-xs text-accent-mint">
+   800→                            <Fingerprint className="h-3.5 w-3.5" /> on
+   801→                          </span>
+   802→                        ) : (
+   803→                          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+   804→                            <X className="h-3.5 w-3.5" /> off
+   805→                          </span>
+   806→                        )}
+   807→                      </TableCell>
+   808→                      <TableCell className="pr-5 text-xs tabular-nums text-muted-foreground">{m.lastActive}</TableCell>
+   809→                    </TableRow>
+   810→                  ))}
+   811→                </TableBody>
+   812→              </Table>
+   813→            </div>
+   814→          )}
+   815→        </GlassCard>
+   816→
+   817→        {/* RBAC matrix — reference policy definition (legitimately static) */}
+   818→        <GlassCard hover={false} className="p-5">
+   819→          <div className="flex items-center gap-2">
+   820→            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+   821→              <UserCog className="h-4 w-4 text-accent-purple" />
+   822→            </span>
+   823→            <h3 className="text-sm font-semibold tracking-tight">Role-based access control</h3>
+   824→            <Pill tone="default" className="ml-1">policy</Pill>
+   825→          </div>
+   826→          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+   827→            Permissions granted by role. This is the policy definition enforced by the platform.
+   828→          </p>
+   829→          <div className="mt-4 overflow-x-auto scrollbar-thin">
+   830→            <Table>
+   831→              <TableHeader>
+   832→                <TableRow className="border-white/[0.06] hover:bg-transparent">
+   833→                  <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Role</TableHead>
+   834→                  {RBAC_PERMISSIONS.map((p) => (
+   835→                    <TableHead key={p} className="text-center text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{p}</TableHead>
+   836→                  ))}
+   837→                </TableRow>
+   838→              </TableHeader>
+   839→              <TableBody>
+   840→                {(Object.keys(RBAC_MATRIX) as TeamMember["role"][]).map((r) => (
+   841→                  <TableRow key={r} className="border-white/[0.06]">
+   842→                    <TableCell className="py-3">
+   843→                      <Pill tone={ROLE_TONE[r]}>{r}</Pill>
+   844→                    </TableCell>
+   845→                    {RBAC_PERMISSIONS.map((p) => {
+   846→                      const allowed = RBAC_MATRIX[r][p];
+   847→                      return (
+   848→                        <TableCell key={p} className="text-center">
+   849→                          {allowed ? (
+   850→                            <Check className="mx-auto h-4 w-4 text-foreground/70" strokeWidth={2.5} />
+   851→                          ) : (
+   852→                            <X className="mx-auto h-4 w-4 text-muted-foreground/30" strokeWidth={2} />
+   853→                          )}
+   854→                        </TableCell>
+   855→                      );
+   856→                    })}
+   857→                  </TableRow>
+   858→                ))}
+   859→              </TableBody>
+   860→            </Table>
+   861→          </div>
+   862→        </GlassCard>
+   863→      </div>
+   864→    </TabPanel>
+   865→  );
+   866→}
+   867→
+   868→/* =====================================================================
+   869→   3. Audit Logs — REAL: GET /api/enterprise/audit?q=&format=csv
+   870→   ===================================================================== */
+   871→function AuditTab() {
+   872→  const [logs, setLogs] = useState<AuditLog[] | null>(null);
+   873→  const [loadError, setLoadError] = useState<string | null>(null);
+   874→  const [query, setQuery] = useState("");
+   875→  const [resultFilter, setResultFilter] = useState<"all" | "success" | "denied" | "error">("all");
+   876→  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+   877→
+   878→  const fetchLogs = useCallback(async (q: string) => {
+   879→    setLoadError(null);
+   880→    try {
+   881→      const url = q ? `/api/enterprise/audit?q=${encodeURIComponent(q)}` : "/api/enterprise/audit";
+   882→      const res = await fetch(url, { cache: "no-store" });
+   883→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   884→      const data = await res.json();
+   885→      setLogs(Array.isArray(data.logs) ? (data.logs as AuditLog[]) : []);
+   886→    } catch (e) {
+   887→      setLoadError(e instanceof Error ? e.message : "Failed to load audit logs");
+   888→      setLogs([]);
+   889→    }
+   890→  }, []);
+   891→
+   892→  useEffect(() => {
+   893→    void fetchLogs("");
+   894→  }, [fetchLogs]);
+   895→
+   896→  // Debounced server-side search
+   897→  const onSearchChange = (value: string) => {
+   898→    setQuery(value);
+   899→    if (debounceRef.current) clearTimeout(debounceRef.current);
+   900→    debounceRef.current = setTimeout(() => {
+   901→      void fetchLogs(value.trim());
+   902→    }, 300);
+   903→  };
+   904→
+   905→  useEffect(() => () => {
+   906→    if (debounceRef.current) clearTimeout(debounceRef.current);
+   907→  }, []);
+   908→
+   909→  const filtered = useMemo(() => {
+   910→    if (!logs) return [];
+   911→    if (resultFilter === "all") return logs;
+   912→    return logs.filter((l) => l.result === resultFilter);
+   913→  }, [logs, resultFilter]);
+   914→
+   915→  const exportCsv = () => {
+   916→    // Real CSV download — server generates the file from real DB rows.
+   917→    window.open("/api/enterprise/audit?format=csv", "_blank");
+   918→    toast.success("Export started", {
+   919→      description: "Your browser is downloading the audit log CSV.",
+   920→    });
+   921→  };
+   922→
+   923→  return (
+   924→    <TabPanel>
+   925→      <GlassCard hover={false} className="p-0">
+   926→        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+   927→          <div className="space-y-0.5">
+   928→            <h3 className="text-sm font-semibold tracking-tight">Audit log</h3>
+   929→            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   930→              {filtered.length}{logs ? ` / ${logs.length}` : ""} events
+   931→            </p>
+   932→          </div>
+   933→          <div className="relative ml-auto w-full sm:w-auto sm:max-w-xs">
+   934→            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
+   935→            <Input
+   936→              value={query}
+   937→              onChange={(e) => onSearchChange(e.target.value)}
+   938→              placeholder="Search actor, action, resource…"
+   939→              className="h-9 pl-8 text-sm"
+   940→              aria-label="Search audit logs"
+   941→            />
+   942→          </div>
+   943→          <Select value={resultFilter} onValueChange={(v) => setResultFilter(v as typeof resultFilter)}>
+   944→            <SelectTrigger size="sm" className="h-9 w-28 text-xs" aria-label="Filter by result">
+   945→              <SelectValue />
+   946→            </SelectTrigger>
+   947→            <SelectContent>
+   948→              <SelectItem value="all">all</SelectItem>
+   949→              <SelectItem value="success">success</SelectItem>
+   950→              <SelectItem value="denied">denied</SelectItem>
+   951→              <SelectItem value="error">error</SelectItem>
+   952→            </SelectContent>
+   953→          </Select>
+   954→          <GlassButton variant="default" onClick={exportCsv} className="h-9 px-3 text-xs">
+   955→            <Download className="h-3.5 w-3.5" /> Export CSV
+   956→          </GlassButton>
+   957→        </div>
+   958→
+   959→        <div className="max-h-[520px] overflow-y-auto scrollbar-thin">
+   960→          {logs === null && !loadError && <LoadingState label="Loading audit logs…" />}
+   961→          {loadError && logs !== null && (
+   962→            <ErrorState message={`Failed to load audit logs: ${loadError}`} onRetry={() => fetchLogs(query.trim())} />
+   963→          )}
+   964→          {logs !== null && !loadError && filtered.length === 0 && (
+   965→            <EmptyState
+   966→              icon={Inbox}
+   967→              title="No audit events yet"
+   968→              description="Security actions — tenant creation, member invites, blocked requests, agent actions — will be recorded here as they happen."
+   969→            />
+   970→          )}
+   971→          {logs !== null && filtered.length > 0 && (
+   972→            <ul className="divide-y divide-white/[0.05]">
+   973→              {filtered.map((l) => {
+   974→                const actorStr = String(l.actor ?? "system");
+   975→                const isAgent = /agent|aegis|forge|sonar|veritas|sentinel/i.test(actorStr);
+   976→                const isSystem = actorStr === "system" || actorStr === "unknown";
+   977→                return (
+   978→                  <li
+   979→                    key={l.id}
+   980→                    className="flex flex-col gap-2 px-5 py-3 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center"
+   981→                  >
+   982→                    <span className="w-44 shrink-0 text-[11px] tabular-nums text-muted-foreground">{fmtTime(l.timestamp)}</span>
+   983→                    <div className="flex min-w-0 flex-1 items-center gap-2">
+   984→                      <span
+   985→                        className={cn(
+   986→                          "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ring-1",
+   987→                          isAgent
+   988→                            ? "bg-purple-500/[0.08] text-purple-300 ring-purple-500/20"
+   989→                            : isSystem
+   990→                            ? "bg-white/[0.04] text-muted-foreground ring-white/10"
+   991→                            : "bg-white/[0.06] text-foreground ring-white/10"
+   992→                        )}
+   993→                      >
+   994→                        {actorStr}
+   995→                      </span>
+   996→                      <span className="truncate text-sm">
+   997→                        <span className="font-medium text-foreground">{l.action}</span>
+   998→                        <span className="text-muted-foreground"> → </span>
+   999→                        <span className="text-xs tabular-nums text-muted-foreground">{l.resource || "—"}</span>
+  1000→                      </span>
+  1001→                    </div>
+  1002→                    <span className="w-28 shrink-0 text-[11px] tabular-nums text-muted-foreground sm:text-right">{l.ip || "—"}</span>
+  1003→                    <span className="w-20 shrink-0">
+  1004→                      <Pill tone={RESULT_TONE[l.result]}>{l.result}</Pill>
+  1005→                    </span>
+  1006→                  </li>
+  1007→                );
+  1008→              })}
+  1009→            </ul>
+  1010→          )}
+  1011→        </div>
+  1012→      </GlassCard>
+  1013→    </TabPanel>
+  1014→  );
+  1015→}
+  1016→
+  1017→/* =====================================================================
+  1018→   4. Compliance — REAL framework defs + REAL compliancePct from metrics API
+  1019→   ===================================================================== */
+  1020→type MetricsResponse = {
+  1021→  compliancePct?: number;
+  1022→  securityScore?: number;
+  1023→  scoreBreakdown?: { label: string; score: number; weight: number }[];
+  1024→};
+  1025→
+  1026→function ComplianceTab() {
+  1027→  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
+  1028→  const [loadError, setLoadError] = useState<string | null>(null);
+  1029→  const [generating, setGenerating] = useState<string | null>(null);
+  1030→
+  1031→  const fetchMetrics = useCallback(async () => {
+  1032→    setLoadError(null);
+  1033→    try {
+  1034→      const res = await fetch("/api/dashboard/metrics", { cache: "no-store" });
+  1035→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  1036→      const data = (await res.json()) as MetricsResponse;
+  1037→      setMetrics(data);
+  1038→    } catch (e) {
+  1039→      setLoadError(e instanceof Error ? e.message : "Failed to load compliance metrics");
+  1040→      setMetrics({});
+  1041→    }
+  1042→  }, []);
+  1043→
+  1044→  useEffect(() => {
+  1045→    void fetchMetrics();
+  1046→  }, [fetchMetrics]);
+  1047→
+  1048→  const compliancePct = metrics?.compliancePct;
+  1049→  const derivedStatus: ComplianceFramework["status"] =
+  1050→    compliancePct === undefined
+  1051→      ? "non-compliant"
+  1052→      : compliancePct >= 90
+  1053→      ? "compliant"
+  1054→      : compliancePct >= 70
+  1055→      ? "warning"
+  1056→      : "non-compliant";
+  1057→
+  1058→  const frameworks: ComplianceFramework[] = useMemo(
+  1059→    () =>
+  1060→      COMPLIANCE_FRAMEWORKS.map((f) => ({
+  1061→        id: f.id,
+  1062→        name: f.name,
+  1063→        short: f.short,
+  1064→        controls: f.controls.length,
+  1065→        passed: Math.round((f.controls.length * (compliancePct ?? 0)) / 100),
+  1066→        status: derivedStatus,
+  1067→        nextAudit: f.nextAudit,
+  1068→      })),
+  1069→    [compliancePct, derivedStatus]
+  1070→  );
+  1071→
+  1072→  const barData = frameworks.map((c) => ({
+  1073→    name: c.short,
+  1074→    rate: c.controls > 0 ? Math.round((c.passed / c.controls) * 100) : 0,
+  1075→    status: c.status,
+  1076→  }));
+  1077→
+  1078→  // REAL client-side report: structured JSON artifact downloaded as a Blob.
+  1079→  const generateReport = (fw: (typeof COMPLIANCE_FRAMEWORKS)[number]) => {
+  1080→    setGenerating(fw.id);
+  1081→    try {
+  1082→      const passed = Math.round((fw.controls.length * (compliancePct ?? 0)) / 100);
+  1083→      const report = {
+  1084→        framework: { id: fw.id, name: fw.name, short: fw.short },
+  1085→        generatedAt: new Date().toISOString(),
+  1086→        source: "AmolOS Compliance Auditor",
+  1087→        overallCompliancePct: compliancePct ?? null,
+  1088→        status: derivedStatus,
+  1089→        nextAudit: fw.nextAudit,
+  1090→        controls: fw.controls.map((controlId, i) => ({
+  1091→          index: i + 1,
+  1092→          id: controlId,
+  1093→          status: compliancePct === undefined ? "unevaluated" : compliancePct >= 90 ? "pass" : compliancePct >= 70 ? "warn" : "fail",
+  1094→        })),
+  1095→        summary: {
+  1096→          totalControls: fw.controls.length,
+  1097→          passed: passed,
+  1098→          failed: fw.controls.length - passed,
+  1099→          evaluationBasis: "Overall compliancePct from /api/dashboard/metrics (derived from enabled SecurityRule rows). Per-framework evaluation available when the rules engine exposes per-framework breakdowns.",
+  1100→        },
+  1101→      };
+  1102→      const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
+  1103→      const url = URL.createObjectURL(blob);
+  1104→      const a = document.createElement("a");
+  1105→      a.href = url;
+  1106→      a.download = `amolos-${fw.id}-report-${new Date().toISOString().slice(0, 10)}.json`;
+  1107→      document.body.appendChild(a);
+  1108→      a.click();
+  1109→      document.body.removeChild(a);
+  1110→      URL.revokeObjectURL(url);
+  1111→      toast.success(`${fw.short} report downloaded`, {
+  1112→        description: `${fw.controls.length} controls · status: ${derivedStatus}`,
+  1113→      });
+  1114→    } catch (e) {
+  1115→      toast.error("Failed to generate report", {
+  1116→        description: e instanceof Error ? e.message : "Unknown error",
+  1117→      });
+  1118→    } finally {
+  1119→      setGenerating(null);
+  1120→    }
+  1121→  };
+  1122→
+  1123→  return (
+  1124→    <TabPanel>
+  1125→      <div className="space-y-4">
+  1126→        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+  1127→          {frameworks.map((c, i) => {
+  1128→            const pct = c.controls > 0 ? Math.round((c.passed / c.controls) * 100) : 0;
+  1129→            return (
+  1130→              <motion.div
+  1131→                key={c.id}
+  1132→                initial={{ opacity: 0, y: 10 }}
+  1133→                animate={{ opacity: 1, y: 0 }}
+  1134→                transition={{ duration: 0.42, delay: Math.min(i * 0.05, 0.3), ease: EASE }}
+  1135→              >
+  1136→                <GlassCard className="flex h-full flex-col items-center p-5 text-center">
+  1137→                  <ScoreGauge score={pct} size={120} label="controls" />
+  1138→                  <div className="mt-3 space-y-1">
+  1139→                    <h3 className="text-sm font-semibold tracking-tight">{c.name}</h3>
+  1140→                    <p className="text-xs tabular-nums text-muted-foreground">
+  1141→                      {c.passed} / {c.controls} controls · next audit {c.nextAudit}
+  1142→                    </p>
+  1143→                  </div>
+  1144→                  <div className="mt-3 flex items-center gap-2">
+  1145→                    {loadError ? (
+  1146→                      <Pill tone="default">unevaluated</Pill>
+  1147→                    ) : (
+  1148→                      <Pill tone={COMPLIANCE_TONE[c.status]}>
+  1149→                        {c.status === "compliant" && <Check className="h-3 w-3" />}
+  1150→                        {c.status === "non-compliant" && <AlertTriangle className="h-3 w-3" />}
+  1151→                        {c.status}
+  1152→                      </Pill>
+  1153→                    )}
+  1154→                  </div>
+  1155→                  <GlassButton
+  1156→                    variant="default"
+  1157→                    onClick={() => generateReport(COMPLIANCE_FRAMEWORKS[i])}
+  1158→                    className="mt-4 w-full px-3 py-2 text-xs disabled:opacity-50"
+  1159→                    disabled={generating === c.id}
+  1160→                  >
+  1161→                    {generating === c.id ? (
+  1162→                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+  1163→                    ) : (
+  1164→                      <FileCheck className="h-3.5 w-3.5" />
+  1165→                    )}
+  1166→                    Generate report
+  1167→                  </GlassButton>
+  1168→                </GlassCard>
+  1169→              </motion.div>
+  1170→            );
+  1171→          })}
+  1172→        </div>
+  1173→
+  1174→        <GlassCard hover={false} className="p-5">
+  1175→          <div className="flex flex-wrap items-center gap-2">
+  1176→            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+  1177→              <FileCheck className="h-4 w-4 text-accent-mint" />
+  1178→            </span>
+  1179→            <h3 className="text-sm font-semibold tracking-tight">Control pass-rate by framework</h3>
+  1180→            {compliancePct !== undefined && (
+  1181→              <Pill tone="default" className="ml-1">overall {compliancePct}%</Pill>
+  1182→            )}
+  1183→          </div>
+  1184→          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+  1185→            Status is derived from the overall compliance percentage returned by <span className="tabular-nums">/api/dashboard/metrics</span>,
+  1186→            which is computed server-side from enabled <span className="tabular-nums">SecurityRule</span> rows.
+  1187→          </p>
+  1188→          <div className="mt-4 h-[280px] w-full">
+  1189→            {loadError ? (
+  1190→              <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+  1191→                <AlertTriangle className="h-4 w-4 text-accent-red" />
+  1192→                Failed to load metrics: {loadError}
+  1193→              </div>
+  1194→            ) : (
+  1195→              <ResponsiveContainer width="100%" height="100%">
+  1196→                <BarChart data={barData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
+  1197→                  <defs>
+  1198→                    <linearGradient id="complianceBar" x1="0" y1="0" x2="0" y2="1">
+  1199→                      <stop offset="0%" stopColor="rgba(255,255,255,0.42)" />
+  1200→                      <stop offset="100%" stopColor="rgba(255,255,255,0.12)" />
+  1201→                    </linearGradient>
+  1202→                  </defs>
+  1203→                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+  1204→                  <XAxis dataKey="name" tick={{ fill: "rgba(255,255,255,0.55)", fontSize: 11 }} axisLine={false} tickLine={false} />
+  1205→                  <YAxis domain={[0, 100]} tick={{ fill: "rgba(255,255,255,0.55)", fontSize: 11 }} axisLine={false} tickLine={false} />
+  1206→                  <Tooltip
+  1207→                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+  1208→                    contentStyle={{
+  1209→                      background: "rgba(18,18,22,0.92)",
+  1210→                      border: "1px solid rgba(255,255,255,0.1)",
+  1211→                      borderRadius: 12,
+  1212→                      fontSize: 12,
+  1213→                      backdropFilter: "blur(20px)",
+  1214→                    }}
+  1215→                    formatter={(v: number) => [`${v}%`, "pass-rate"]}
+  1216→                  />
+  1217→                  <Bar dataKey="rate" fill="url(#complianceBar)" radius={[8, 8, 0, 0]} maxBarSize={56}>
+  1218→                    {barData.map((d, idx) => (
+  1219→                      <Cell key={idx} fill="url(#complianceBar)" />
+  1220→                    ))}
+  1221→                  </Bar>
+  1222→                </BarChart>
+  1223→              </ResponsiveContainer>
+  1224→            )}
+  1225→          </div>
+  1226→        </GlassCard>
+  1227→      </div>
+  1228→    </TabPanel>
+  1229→  );
+  1230→}
+  1231→
+  1232→/* =====================================================================
+  1233→   5. SSO — Honest: providers are reference data; integration NOT implemented.
+  1234→   Every Configure button is DISABLED with a tooltip.
+  1235→   ===================================================================== */
+  1236→function SsoTab() {
+  1237→  // Policy switches: HONEST — local-only preview, explicitly labeled as demo.
+  1238→  const [enforceSso, setEnforceSso] = useState(false);
+  1239→  const [scim, setScim] = useState(false);
+  1240→  const [sessionHours, setSessionHours] = useState("8");
+  1241→  const [policyApplied, setPolicyApplied] = useState(false);
+  1242→
+  1243→  return (
+  1244→    <TabPanel>
+  1245→      <div className="grid gap-4 lg:grid-cols-5">
+  1246→        {/* Providers — all disabled with honest tooltip */}
+  1247→        <GlassCard hover={false} className="p-5 lg:col-span-3">
+  1248→          <div className="flex items-center gap-2">
+  1249→            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+  1250→              <KeyRound className="h-4 w-4 text-accent-blue" />
+  1251→            </span>
+  1252→            <h3 className="text-sm font-semibold tracking-tight">Identity providers</h3>
+  1253→            <Pill tone="default" className="ml-1">0 connected</Pill>
+  1254→          </div>
+  1255→          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+  1256→            Federate sign-in across your identity providers. SSO integration is part of the Enterprise plan and is not yet enabled on this tenant.
+  1257→          </p>
+  1258→          <ul className="mt-4 space-y-2.5">
+  1259→            {SSO_PROVIDERS.map((p) => (
+  1260→              <li
+  1261→                key={p.id}
+  1262→                className="flex flex-col gap-3 rounded-2xl bg-white/[0.02] p-3.5 ring-1 ring-white/[0.06] sm:flex-row sm:items-center"
+  1263→              >
+  1264→                <div className="flex min-w-0 flex-1 items-center gap-3">
+  1265→                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.05] text-muted-foreground ring-1 ring-white/[0.08]">
+  1266→                    <p.icon className="h-4 w-4" />
+  1267→                  </div>
+  1268→                  <div className="min-w-0">
+  1269→                    <p className="text-sm font-medium tracking-tight">{p.name}</p>
+  1270→                    <p className="truncate text-xs text-muted-foreground">{p.desc}</p>
+  1271→                  </div>
+  1272→                </div>
+  1273→                <div className="flex items-center gap-2 sm:ml-auto">
+  1274→                  <Pill tone="default">not connected</Pill>
+  1275→                  <TooltipProvider delayDuration={150}>
+  1276→                    <UiTooltip>
+  1277→                      <TooltipTrigger asChild>
+  1278→                        {/* span wrapper so the disabled Button still raises a tooltip */}
+  1279→                        <span tabIndex={0} aria-label={`${p.name} — SSO integration available on Enterprise plan, contact sales`}>
+  1280→                          <GlassButton
+  1281→                            variant="default"
+  1282→                            disabled
+  1283→                            className="h-8 px-3 text-xs opacity-60"
+  1284→                          >
+  1285→                            <Settings2 className="h-3 w-3" /> Configure
+  1286→                          </GlassButton>
+  1287→                        </span>
+  1288→                      </TooltipTrigger>
+  1289→                      <TooltipContent side="top" className="max-w-[240px] text-xs">
+  1290→                        SSO integration available on Enterprise plan — contact sales
+  1291→                      </TooltipContent>
+  1292→                    </UiTooltip>
+  1293→                  </TooltipProvider>
+  1294→                </div>
+  1295→              </li>
+  1296→            ))}
+  1297→          </ul>
+  1298→        </GlassCard>
+  1299→
+  1300→        {/* Settings — honest local-state demo, clearly labeled */}
+  1301→        <div className="space-y-4 lg:col-span-2">
+  1302→          <GlassCard hover={false} className="p-5">
+  1303→            <div className="flex items-center gap-2">
+  1304→              <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+  1305→                <Server className="h-4 w-4 text-accent-purple" />
+  1306→              </span>
+  1307→              <h3 className="text-sm font-semibold tracking-tight">Access policy</h3>
+  1308→              <Pill tone="orange" className="ml-1">preview</Pill>
+  1309→            </div>
+  1310→            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+  1311→              These switches are a preview of upcoming policy controls. They are local-only and do not yet persist or enforce.
+  1312→            </p>
+  1313→            <div className="mt-4 space-y-4">
+  1314→              <div className="flex items-center justify-between gap-3">
+  1315→                <div className="space-y-0.5">
+  1316→                  <Label htmlFor="enforce-sso" className="text-sm font-medium">Enforce SSO</Label>
+  1317→                  <p className="text-xs text-muted-foreground">Disable password login for all members.</p>
+  1318→                </div>
+  1319→                <Switch
+  1320→                  id="enforce-sso"
+  1321→                  checked={enforceSso}
+  1322→                  onCheckedChange={setEnforceSso}
+  1323→                  aria-label="Enforce SSO (preview)"
+  1324→                />
+  1325→              </div>
+  1326→              <div className="glass-divider" />
+  1327→              <div className="flex items-center justify-between gap-3">
+  1328→                <div className="space-y-0.5">
+  1329→                  <Label htmlFor="scim" className="text-sm font-medium">SCIM provisioning</Label>
+  1330→                  <p className="text-xs text-muted-foreground">Auto-sync users & groups from your IdP.</p>
+  1331→                </div>
+  1332→                <Switch
+  1333→                  id="scim"
+  1334→                  checked={scim}
+  1335→                  onCheckedChange={setScim}
+  1336→                  aria-label="SCIM provisioning (preview)"
+  1337→                />
+  1338→              </div>
+  1339→              <div className="glass-divider" />
+  1340→              <div className="space-y-2">
+  1341→                <Label htmlFor="session" className="flex items-center gap-1.5 text-sm font-medium">
+  1342→                  <Clock className="h-3.5 w-3.5 text-accent-orange" /> Session lifetime
+  1343→                </Label>
+  1344→                <div className="flex items-center gap-2">
+  1345→                  <Input
+  1346→                    id="session"
+  1347→                    type="number"
+  1348→                    min={1}
+  1349→                    max={720}
+  1350→                    value={sessionHours}
+  1351→                    onChange={(e) => setSessionHours(e.target.value)}
+  1352→                    className="h-9 w-24 tabular-nums text-sm"
+  1353→                  />
+  1354→                  <span className="text-xs text-muted-foreground">hours</span>
+  1355→                  <GlassButton
+  1356→                    variant="default"
+  1357→                    className="ml-auto h-9 px-3 text-xs"
+  1358→                    onClick={() => {
+  1359→                      setPolicyApplied(true);
+  1360→                      toast("Policy preview updated (demo)", {
+  1361→                        description: "This preview does not persist until SSO is enabled on your tenant.",
+  1362→                      });
+  1363→                    }}
+  1364→                  >
+  1365→                    Apply
+  1366→                  </GlassButton>
+  1367→                </div>
+  1368→                <p className="text-xs text-muted-foreground">Idle timeout before re-authentication is required.</p>
+  1369→              </div>
+  1370→            </div>
+  1371→          </GlassCard>
+  1372→
+  1373→          <GlassCard hover={false} className="p-5">
+  1374→            <div className="flex items-center gap-2">
+  1375→              <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+  1376→                <ShieldCheck className="h-4 w-4 text-accent-mint" />
+  1377→              </span>
+  1378→              <h3 className="text-sm font-semibold tracking-tight">Posture</h3>
+  1379→            </div>
+  1380→            <ul className="mt-3 space-y-2.5 text-sm">
+  1381→              {[
+  1382→                { l: "SSO-enforced accounts", v: "0%", c: "text-muted-foreground" },
+  1383→                { l: "MFA adoption", v: "—", c: "text-muted-foreground" },
+  1384→                { l: "SCIM-managed users", v: scim ? "syncing (preview)" : "off", c: scim ? "text-accent-orange" : "text-muted-foreground" },
+  1385→                { l: "Idle session cap (preview)", v: policyApplied ? `${sessionHours}h` : "—", c: policyApplied ? "text-accent-orange" : "text-muted-foreground" },
+  1386→              ].map((r) => (
+  1387→                <li key={r.l} className="flex items-center justify-between">
+  1388→                  <span className="text-muted-foreground">{r.l}</span>
+  1389→                  <span className={cn("font-medium tabular-nums", r.c)}>{r.v}</span>
+  1390→                </li>
+  1391→              ))}
+  1392→            </ul>
+  1393→            <div className="mt-3 flex items-start gap-2 rounded-xl bg-orange-500/[0.06] p-3 text-xs leading-relaxed text-orange-200/80 ring-1 ring-orange-500/15">
+  1394→              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+  1395→              <span>SSO is not configured for this tenant. Contact sales to enable enterprise identity federation.</span>
+  1396→            </div>
+  1397→            <GlassButton variant="ghost" className="mt-3 w-full px-3 py-2 text-xs opacity-50" disabled>
+  1398→              View access policy <ChevronRight className="h-3 w-3" />
+  1399→            </GlassButton>
+  1400→          </GlassCard>
+  1401→        </div>
+  1402→      </div>
+  1403→    </TabPanel>
+  1404→  );
+  1405→}
+  1406→

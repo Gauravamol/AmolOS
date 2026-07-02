@@ -58,7 +58,7 @@ export async function POST(req: Request) {
       accepted++;
     }
 
-    return NextResponse.json({ accepted, tenantId: apiKey.tenantId });
+    return NextResponse.json({ accepted, organizationId: apiKey.organizationId });
   } catch (e) {
     return NextResponse.json({ error: "ingestion failed", detail: String(e) }, { status: 500 });
   }
