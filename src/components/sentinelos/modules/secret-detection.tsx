@@ -9,7 +9,6 @@ import {
   Lock, BellRing, GitPullRequest, Upload, Ban, ScanLine, Loader2,
   FileCode2, Info,
 } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -19,7 +18,7 @@ import {
 } from "@/components/ui/tooltip";
 import { toast } from "sonner";
 import {
-  GlassCard, SectionHeader, StatTile, SeverityBadge, Pill,
+  GlassCard, SectionHeader, StatTile, SeverityBadge, Pill, GlassButton,
 } from "@/components/sentinelos/shared";
 import type { SecretFinding, Severity } from "@/lib/sentinelos/types";
 import { cn } from "@/lib/utils";
@@ -85,13 +84,12 @@ interface Integration {
   id: "github" | "gitlab" | "bitbucket";
   name: string;
   icon: React.ComponentType<{ className?: string }>;
-  accent: string;
 }
 
 const INTEGRATIONS: Integration[] = [
-  { id: "github", name: "GitHub", icon: Github, accent: "accent-cyan" },
-  { id: "gitlab", name: "GitLab", icon: Gitlab, accent: "accent-magenta" },
-  { id: "bitbucket", name: "Bitbucket", icon: GitPullRequest, accent: "accent-emerald" },
+  { id: "github", name: "GitHub", icon: Github },
+  { id: "gitlab", name: "GitLab", icon: Gitlab },
+  { id: "bitbucket", name: "Bitbucket", icon: GitPullRequest },
 ];
 
 /* ----------------------- component ----------------------- */
@@ -232,84 +230,82 @@ export function SecretDetection() {
   return (
     <section className="space-y-6">
       <SectionHeader
-        kicker="SECRETS // DETECTION"
+        kicker="Secret Detection"
         title="Secret Detection System"
         icon={KeyRound}
         description="Paste code or configuration files and the AmolOS regex engine scans for leaked API keys, tokens, cloud credentials and private keys. Findings are persisted and can be marked as rotated in your vault."
         action={
-          <Button
+          <GlassButton
+            variant="primary"
             onClick={runScan}
             disabled={scanning || !code.trim()}
-            className="cyber-frame bg-gradient-to-r from-fuchsia-500/20 to-cyan-500/20 text-fuchsia-200 ring-1 ring-fuchsia-400/40 hover:from-fuchsia-500/30 hover:to-cyan-500/30"
           >
             {scanning ? <Loader2 className="h-4 w-4 animate-spin" /> : <ScanLine className="h-4 w-4" />}
             Scan code for secrets
-          </Button>
+          </GlassButton>
         }
       />
 
       {/* integration cards — honest: not implemented, disabled */}
       <div className="grid gap-3 sm:grid-cols-3">
         {INTEGRATIONS.map((it, idx) => (
-          <motion.div
-            key={it.id}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: idx * 0.05 }}
-          >
-            <GlassCard className="p-5">
-              <div className="flex items-start justify-between">
-                <div className="flex items-center gap-3">
-                  <div className={cn("rounded-lg bg-white/5 p-2.5 ring-1 ring-white/10", it.accent)}>
-                    <it.icon className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-semibold">{it.name}</p>
-                    <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
-                      Not connected
-                    </p>
-                  </div>
+          <GlassCard key={it.id} delay={idx * 0.05} className="p-5">
+            <div className="flex items-start justify-between">
+              <div className="flex items-center gap-3">
+                <div className="rounded-xl bg-white/[0.04] p-2.5 ring-1 ring-white/[0.06] text-muted-foreground">
+                  <it.icon className="h-5 w-5" />
                 </div>
-                <Pill tone="muted">
-                  <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" /> Offline
-                </Pill>
+                <div>
+                  <p className="text-sm font-semibold tracking-tight">{it.name}</p>
+                  <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                    Not connected
+                  </p>
+                </div>
               </div>
+              <Pill tone="default">
+                <span className="h-1.5 w-1.5 rounded-full bg-current opacity-50" /> Offline
+              </Pill>
+            </div>
 
-              <p className="mt-4 text-xs text-muted-foreground">
-                Git provider integration is not yet available in this environment. Use the code paste scanner below to detect leaked secrets in any source file.
-              </p>
+            <p className="mt-4 text-xs leading-relaxed text-muted-foreground">
+              Git provider integration is not yet available in this environment. Use the code paste scanner below to detect leaked secrets in any source file.
+            </p>
 
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <span tabIndex={0} className="mt-4 block">
-                    <Button variant="outline" size="sm" className="w-full cursor-not-allowed opacity-50" disabled aria-disabled>
-                      <ShieldCheck className="h-3.5 w-3.5" /> Connect
-                    </Button>
-                  </span>
-                </TooltipTrigger>
-                <TooltipContent>Git provider integration available on Business plan</TooltipContent>
-              </Tooltip>
-            </GlassCard>
-          </motion.div>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <span tabIndex={0} className="mt-4 block">
+                  <GlassButton
+                    variant="default"
+                    className="w-full cursor-not-allowed opacity-50"
+                    disabled
+                    aria-disabled
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" /> Connect
+                  </GlassButton>
+                </span>
+              </TooltipTrigger>
+              <TooltipContent>Git provider integration available on Business plan</TooltipContent>
+            </Tooltip>
+          </GlassCard>
         ))}
       </div>
 
       {/* stats — computed from real findings */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile label="Total Secrets Found" value={loading ? "—" : stats.total} sub="from pasted-code scans" icon={KeyRound} accent="cyan" />
+        <StatTile label="Total Secrets Found" value={loading ? "—" : stats.total} sub="from pasted-code scans" icon={KeyRound} accent="blue" />
         <StatTile label="Critical Exposures" value={loading ? "—" : stats.critical} sub={stats.critical > 0 ? "immediate action" : "all clear"} icon={ShieldX} accent="red" />
-        <StatTile label="Rotated / Quarantined" value={loading ? "—" : stats.rotated} sub={`${stats.total > 0 ? Math.round((stats.rotated / stats.total) * 100) : 0}% of total`} icon={CheckCircle2} accent="emerald" />
+        <StatTile label="Rotated / Quarantined" value={loading ? "—" : stats.rotated} sub={`${stats.total > 0 ? Math.round((stats.rotated / stats.total) * 100) : 0}% of total`} icon={CheckCircle2} accent="mint" />
       </div>
 
       {/* scan input — code paste area */}
       <GlassCard className="p-5" hover={false}>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <FileCode2 className="h-4 w-4 accent-violet" />
-            <span className="font-mono text-xs uppercase tracking-wider">Code to scan</span>
+            <FileCode2 className="h-4 w-4 text-accent-purple" />
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em]">Code to scan</span>
           </div>
           {lastScannedAt && (
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="text-[11px] tabular-nums text-muted-foreground">
               last scan {new Date(lastScannedAt).toLocaleTimeString()}
             </span>
           )}
@@ -320,7 +316,7 @@ export function SecretDetection() {
             value={fileName}
             onChange={(e) => setFileName(e.target.value)}
             placeholder="optional file name (e.g. config/production.env)"
-            className="font-mono h-10 sm:max-w-xs"
+            className="h-10 sm:max-w-xs bg-white/[0.03] border-white/[0.08]"
             spellCheck={false}
             aria-label="Optional file name for the scanned code"
           />
@@ -329,30 +325,30 @@ export function SecretDetection() {
         <Textarea
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          placeholder={"// Paste any source code, .env file, docker-compose, terraform, etc.\n// Example patterns the engine detects:\n//   AWS_ACCESS_KEY_ID=AKIAIOSFODNN7EXAMPLE\n//   GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n//   stripe_key = 'sk_live_xxxxxxxxxxxxxxxxxxxxxxxx'\n//   -----BEGIN RSA PRIVATE KEY-----"}
-          className="mt-3 min-h-[200px] resize-y rounded-md border border-white/10 bg-black/50 p-3 font-mono text-[12.5px] leading-relaxed text-emerald-100/90 placeholder:text-muted-foreground/40 focus-visible:border-cyan-500/40 focus-visible:ring-cyan-500/20"
+          placeholder={"// Paste any source code, .env file, docker-compose, terraform, etc.\n// Example patterns the engine detects:\n//   AWS_ACCESS_KEY_ID=[REDACTED:aws_access_key]\n//   GITHUB_TOKEN=[REDACTED:github_token]\n//   stripe_key = 'sk_live_xxxxxxxxxxxxxxxxxxxxxxxx'\n//   [REDACTED:ssh_private_key]"}
+          className="mt-3 min-h-[200px] resize-y rounded-xl border border-white/[0.08] bg-black/40 p-3 font-mono text-[12.5px] leading-relaxed text-foreground placeholder:text-muted-foreground/40 focus-visible:border-accent-blue/40 focus-visible:ring-accent-blue/20"
           spellCheck={false}
           aria-label="Code to scan for secrets"
         />
 
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-          <p className="font-mono text-[11px] text-muted-foreground">
+          <p className="text-[11px] text-muted-foreground">
             Regex engine covers AWS · GitHub · Stripe · Google · Azure · private keys · JWTs · database URLs · generic API keys.
           </p>
-          <Button
+          <GlassButton
+            variant="primary"
             onClick={runScan}
             disabled={scanning || !code.trim()}
-            className="h-10 bg-gradient-to-r from-fuchsia-500 to-cyan-500 text-black font-semibold shadow-[0_0_24px_-6px_rgba(192,38,255,0.6)] hover:from-fuchsia-400 hover:to-cyan-400 disabled:opacity-50"
           >
             {scanning ? (
               <><Loader2 className="h-4 w-4 animate-spin" /> Scanning…</>
             ) : (
               <><ScanLine className="h-4 w-4" /> Scan code for secrets</>
             )}
-          </Button>
+          </GlassButton>
         </div>
 
-        {/* scan note (honest message from the backend, e.g. repo access not configured) */}
+        {/* scan note (honest message from the backend) */}
         <AnimatePresence>
           {scanNote && (
             <motion.div
@@ -361,9 +357,9 @@ export function SecretDetection() {
               exit={{ opacity: 0, height: 0 }}
               className="mt-3 overflow-hidden"
             >
-              <div className="flex items-start gap-2 rounded-md border border-amber-500/20 bg-amber-500/5 p-3">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 accent-amber" />
-                <p className="text-xs text-amber-200/90">{scanNote}</p>
+              <div className="flex items-start gap-2 rounded-xl bg-orange-500/[0.06] p-3 ring-1 ring-orange-500/15">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-accent-orange" />
+                <p className="text-xs leading-relaxed text-foreground/80">{scanNote}</p>
               </div>
             </motion.div>
           )}
@@ -378,11 +374,10 @@ export function SecretDetection() {
               exit={{ opacity: 0, height: 0 }}
               className="mt-3 overflow-hidden"
             >
-              <div className="relative rounded-md border border-white/5 bg-black/40 p-3">
-                <div className="absolute inset-x-0 top-0 h-px scanline" />
-                <p className="font-mono text-[11px] text-muted-foreground">
-                  <span className="accent-violet">[scan]</span> running regex rules over pasted content{" "}
-                  <span className="cursor-blink">…</span>
+              <div className="relative overflow-hidden rounded-xl bg-white/[0.02] p-3 ring-1 ring-white/[0.06]">
+                <div className="shimmer absolute inset-0 opacity-50" />
+                <p className="relative text-[11px] text-muted-foreground">
+                  <span className="text-accent-purple">scan</span> running regex rules over pasted content…
                 </p>
               </div>
             </motion.div>
@@ -396,12 +391,12 @@ export function SecretDetection() {
         <GlassCard className="p-5 lg:col-span-3" hover={false}>
           <div className="mb-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <KeyRound className="h-4 w-4 accent-red" />
-              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+              <KeyRound className="h-4 w-4 text-accent-red" />
+              <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Detected Secrets
               </h2>
             </div>
-            <span className="font-mono text-[11px] text-muted-foreground">
+            <span className="text-[11px] tabular-nums text-muted-foreground">
               {loading ? "loading…" : `${findings.length} detected · ${findings.filter((f) => !f.rotated).length} active`}
             </span>
           </div>
@@ -411,27 +406,26 @@ export function SecretDetection() {
             {loading && (
               <div className="space-y-2">
                 {[0, 1, 2].map((i) => (
-                  <div key={i} className="h-20 animate-pulse rounded-lg border border-white/5 bg-white/[0.02]" />
+                  <div key={i} className="h-20 animate-pulse rounded-xl bg-white/[0.02] ring-1 ring-white/[0.04]" />
                 ))}
               </div>
             )}
 
             {/* honest empty state */}
             {!loading && findings.length === 0 && (
-              <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-white/10 bg-white/[0.01] p-8 text-center">
-                <div className="rounded-full bg-emerald-500/10 p-3 ring-1 ring-emerald-500/30">
-                  <ShieldCheck className="h-6 w-6 accent-emerald" />
+              <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-white/10 bg-white/[0.01] p-8 text-center">
+                <div className="rounded-2xl bg-emerald-500/[0.08] p-3 ring-1 ring-emerald-500/20">
+                  <ShieldCheck className="h-6 w-6 text-accent-mint" />
                 </div>
                 <div>
                   <p className="text-sm font-medium text-foreground">No secrets detected yet</p>
-                  <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+                  <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
                     Paste code below and scan to check for leaked credentials. Findings from past scans are persisted here.
                   </p>
                 </div>
-                <Button
+                <GlassButton
                   variant="ghost"
-                  size="sm"
-                  className="text-cyan-300 hover:text-cyan-200"
+                  className="text-xs"
                   onClick={() => {
                     const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Code to scan for secrets"]');
                     ta?.focus();
@@ -439,7 +433,7 @@ export function SecretDetection() {
                   }}
                 >
                   <Search className="h-3.5 w-3.5" /> Jump to scanner
-                </Button>
+                </GlassButton>
               </div>
             )}
 
@@ -455,56 +449,56 @@ export function SecretDetection() {
                     initial={{ opacity: 0, x: -8 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: 8 }}
-                    transition={{ duration: 0.25, delay: idx * 0.02 }}
+                    transition={{ duration: 0.3, delay: idx * 0.02, ease: [0.16, 1, 0.3, 1] }}
                     className={cn(
-                      "rounded-lg border bg-white/[0.02] p-3 transition-colors",
+                      "rounded-xl p-3 ring-1 transition-colors",
                       f.rotated
-                        ? "border-emerald-500/20 opacity-75"
+                        ? "bg-emerald-500/[0.04] ring-emerald-500/15 opacity-75"
                         : f.severity === "critical"
-                          ? "border-red-500/25 hover:border-red-500/40"
-                          : "border-white/5 hover:border-cyan-500/30",
+                          ? "bg-red-500/[0.04] ring-red-500/15 hover:ring-red-500/25"
+                          : "bg-white/[0.02] ring-white/[0.06] hover:ring-white/[0.12]",
                     )}
                   >
                     <div className="flex items-start gap-3">
                       <div className={cn(
-                        "mt-0.5 rounded-md p-2 ring-1",
+                        "mt-0.5 rounded-lg p-2 ring-1",
                         f.rotated
-                          ? "bg-emerald-500/10 text-emerald-300 ring-emerald-500/30"
-                          : "bg-white/5 text-muted-foreground ring-white/10",
+                          ? "bg-emerald-500/[0.08] text-accent-mint ring-emerald-500/20"
+                          : "bg-white/[0.04] text-muted-foreground ring-white/[0.06]",
                       )}>
                         <Icon className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold">{meta.label}</span>
-                          <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                          <span className="text-sm font-semibold tracking-tight">{meta.label}</span>
+                          <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                             {meta.provider}
                           </span>
                           <SeverityBadge severity={f.severity as Severity} />
                           {f.rotated && (
-                            <Pill tone="emerald">
+                            <Pill tone="mint">
                               <CheckCircle2 className="h-3 w-3" /> Rotated
                             </Pill>
                           )}
                         </div>
 
                         {/* masked value — already masked at the source by the backend */}
-                        <div className="mt-2 flex items-center gap-2 rounded-md border border-white/5 bg-black/50 px-2.5 py-1.5">
+                        <div className="mt-2 flex items-center gap-2 rounded-lg bg-black/40 px-2.5 py-1.5 ring-1 ring-white/[0.05]">
                           <code className={cn(
                             "flex-1 overflow-x-auto scrollbar-thin font-mono text-[11.5px] break-all",
-                            f.rotated ? "text-muted-foreground/60 line-through" : "text-amber-200/90",
+                            f.rotated ? "text-muted-foreground/60 line-through" : "text-foreground/90",
                           )}>
                             {isRevealed ? f.value : truncateMasked(f.value, f.type)}
                           </code>
                           <button
                             onClick={() => toggleReveal(f.id)}
-                            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-white/5 hover:text-cyan-300"
+                            className="shrink-0 rounded p-1 text-muted-foreground transition-colors hover:bg-white/[0.05] hover:text-foreground"
                             aria-label={isRevealed ? `Hide ${meta.label} value` : `Reveal ${meta.label} value`}
                           >
                             {isRevealed ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                           </button>
                         </div>
-                        <p className="mt-1 font-mono text-[10px] text-muted-foreground/70">
+                        <p className="mt-1 text-[10px] text-muted-foreground/60">
                           value is masked at the source — the backend never returns raw secrets
                         </p>
 
@@ -513,19 +507,18 @@ export function SecretDetection() {
                           <div className="flex items-center gap-1.5 font-mono text-[11px] text-muted-foreground">
                             <FileLock2 className="h-3 w-3" />
                             <span className="truncate max-w-[240px]">{f.file}</span>
-                            <span className="accent-cyan">:{f.line}</span>
+                            <span className="text-accent-blue">:{f.line}</span>
                           </div>
                           <div className="flex items-center gap-1.5">
-                            <Button
-                              size="sm"
-                              variant={f.rotated ? "outline" : "destructive"}
+                            <GlassButton
+                              variant="ghost"
                               className="h-7 px-2.5 text-[11px]"
                               onClick={() => revokeSecret(f.id)}
                               disabled={f.rotated}
                             >
                               <RefreshCw className="h-3 w-3" />
                               {f.rotated ? "Rotated" : "Revoke"}
-                            </Button>
+                            </GlassButton>
                           </div>
                         </div>
                       </div>
@@ -541,12 +534,12 @@ export function SecretDetection() {
         <div className="space-y-4 lg:col-span-2">
           <GlassCard className="p-5">
             <div className="mb-1 flex items-center gap-2">
-              <Lock className="h-4 w-4 accent-cyan" />
-              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+              <Lock className="h-4 w-4 text-accent-blue" />
+              <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Secret Scanning Policy
               </h2>
             </div>
-            <p className="mb-4 text-[11px] text-muted-foreground">
+            <p className="mb-4 text-[11px] leading-relaxed text-muted-foreground">
               Policy preview — enforcement applies when the SDK is installed in your app.
             </p>
 
@@ -609,12 +602,12 @@ export function SecretDetection() {
           {/* provider breakdown — computed from real findings */}
           <GlassCard className="p-5">
             <div className="mb-3 flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 accent-amber" />
-              <h2 className="font-mono text-xs uppercase tracking-[0.2em] text-muted-foreground">
+              <AlertTriangle className="h-4 w-4 text-accent-orange" />
+              <h2 className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 By Provider
               </h2>
             </div>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {Object.entries(
                 findings.reduce<Record<string, number>>((acc, f) => {
                   const p = TYPE_META[f.type].provider;
@@ -627,27 +620,26 @@ export function SecretDetection() {
                   const pct = findings.length > 0 ? (count / findings.length) * 100 : 0;
                   return (
                     <div key={provider} className="space-y-1">
-                      <div className="flex items-center justify-between font-mono text-[11px]">
+                      <div className="flex items-center justify-between text-[11px]">
                         <span className="text-muted-foreground">{provider}</span>
-                        <span className="tabular-nums text-foreground">{count}</span>
+                        <span className="tabular-nums text-foreground font-medium">{count}</span>
                       </div>
-                      <div className="h-1.5 overflow-hidden rounded-full bg-white/5">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.05]">
                         <motion.div
-                          className="h-full rounded-full"
-                          style={{ background: "linear-gradient(90deg, #c026ff, #22e3ff)" }}
+                          className="h-full rounded-full bg-white/40"
                           initial={{ width: 0 }}
                           animate={{ width: `${pct}%` }}
-                          transition={{ duration: 0.5 }}
+                          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
                         />
                       </div>
                     </div>
                   );
                 })}
               {findings.length === 0 && !loading && (
-                <p className="font-mono text-xs text-muted-foreground">No secrets detected — vault is clean.</p>
+                <p className="text-xs text-muted-foreground">No secrets detected — vault is clean.</p>
               )}
               {loading && (
-                <p className="font-mono text-xs text-muted-foreground">Loading from DB…</p>
+                <p className="text-xs text-muted-foreground">Loading from DB…</p>
               )}
             </div>
           </GlassCard>
@@ -673,16 +665,16 @@ function PolicyToggle({
     <div className="flex items-start justify-between gap-3">
       <div className="flex items-start gap-3">
         <div className={cn(
-          "mt-0.5 rounded-md p-1.5 ring-1 transition-colors",
+          "mt-0.5 rounded-lg p-1.5 ring-1 transition-colors",
           checked
-            ? "bg-cyan-500/10 text-cyan-300 ring-cyan-500/30"
-            : "bg-white/5 text-muted-foreground ring-white/10",
+            ? "bg-blue-500/[0.08] text-accent-blue ring-blue-500/20"
+            : "bg-white/[0.04] text-muted-foreground ring-white/[0.06]",
         )}>
           <Icon className="h-3.5 w-3.5" />
         </div>
         <div className="space-y-0.5">
           <Label htmlFor={id} className="text-sm font-medium cursor-pointer">{label}</Label>
-          <p className="text-xs text-muted-foreground max-w-[200px]">{description}</p>
+          <p className="text-xs leading-relaxed text-muted-foreground max-w-[200px]">{description}</p>
         </div>
       </div>
       <Switch

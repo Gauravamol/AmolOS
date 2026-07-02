@@ -1,0 +1,602 @@
+    40→    40→    40→} from "@/lib/sentinelos/types";
+    41→    41→    41→import { cn } from "@/lib/utils";
+    42→    42→    42→
+    43→    43→    43→/* ---------- shared lookups ---------- */
+    44→    44→    44→type Tone = "cyan" | "magenta" | "emerald" | "amber" | "red" | "violet" | "muted";
+    45→    45→    45→
+    46→    46→    46→const PLAN_TONE: Record<Tenant["plan"], Tone> = {
+    47→    47→    47→  free: "muted", team: "cyan", business: "violet", enterprise: "emerald",
+    48→    48→    48→};
+    49→    49→    49→const ROLE_TONE: Record<TeamMember["role"], Tone> = {
+    50→    50→    50→  owner: "amber", admin: "magenta", analyst: "cyan", developer: "violet", viewer: "muted",
+    51→    51→    51→};
+    52→    52→    52→const STATUS_TONE: Record<TeamMember["status"], Tone> = {
+    53→    53→    53→  active: "emerald", invited: "amber", suspended: "red",
+    54→    54→    54→};
+    55→    55→    55→const COMPLIANCE_TONE: Record<ComplianceFramework["status"], Tone> = {
+    56→    56→    56→  compliant: "emerald", warning: "amber", "non-compliant": "red",
+    57→    57→    57→};
+    58→    58→    58→
+    59→    59→    59→const scoreClass = (s: number) =>
+    60→    60→    60→  s >= 90 ? "accent-emerald" : s >= 80 ? "accent-cyan" : s >= 70 ? "accent-amber" : "accent-red";
+    61→    61→    61→
+    62→    62→    62→const initials = (name: string) =>
+    63→    63→    63→  (name || "?").split(/\s+/).map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
+    64→    64→    64→
+    65→    65→    65→const fmtTime = (ts: number | string | Date | null | undefined) => {
+    66→    66→    66→  if (!ts) return "—";
+    67→    67→    67→  const d = ts instanceof Date ? ts : new Date(ts);
+    68→    68→    68→  if (Number.isNaN(d.getTime())) return "—";
+    69→    69→    69→  return d.toLocaleString("en-US", {
+    70→    70→    70→    month: "short", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
+    71→    71→    71→  });
+    72→    72→    72→};
+    73→    73→    73→
+    74→    74→    74→const fmtRelative = (ts: number | string | Date | null | undefined) => {
+    75→    75→    75→  if (!ts) return "never";
+    76→    76→    76→  const d = ts instanceof Date ? ts : new Date(ts);
+    77→    77→    77→  if (Number.isNaN(d.getTime())) return "never";
+    78→    78→    78→  const diff = Date.now() - d.getTime();
+    79→    79→    79→  const s = Math.round(diff / 1000);
+    80→    80→    80→  if (s < 60) return `${s}s ago`;
+    81→    81→    81→  const m = Math.round(s / 60);
+    82→    82→    82→  if (m < 60) return `${m}m ago`;
+    83→    83→    83→  const h = Math.round(m / 60);
+    84→    84→    84→  if (h < 24) return `${h}h ago`;
+    85→    85→    85→  const days = Math.round(h / 24);
+    86→    86→    86→  if (days < 30) return `${days}d ago`;
+    87→    87→    87→  return d.toLocaleDateString("en-US", { month: "short", day: "2-digit" });
+    88→    88→    88→};
+    89→    89→    89→
+    90→    90→    90→/* ---------- RBAC matrix (real policy definition — reference data) ---------- */
+    91→    91→    91→const RBAC_PERMISSIONS = ["read", "write", "deploy", "manage", "admin"] as const;
+    92→    92→    92→const RBAC_MATRIX: Record<TeamMember["role"], Record<string, boolean>> = {
+    93→    93→    93→  owner:     { read: true, write: true, deploy: true, manage: true, admin: true },
+    94→    94→    94→  admin:     { read: true, write: true, deploy: true, manage: true, admin: false },
+    95→    95→    95→  analyst:   { read: true, write: true, deploy: false, manage: false, admin: false },
+    96→    96→    96→  developer: { read: true, write: true, deploy: true, manage: false, admin: false },
+    97→    97→    97→  viewer:    { read: true, write: false, deploy: false, manage: false, admin: false },
+    98→    98→    98→};
+    99→    99→    99→
+   100→   100→   100→/* ---------- SSO providers (reference data; integration NOT implemented) ----------
+   101→   101→   101→ * These are the integrations AmolOS will eventually support. SSO is not yet
+   102→   102→   102→ * wired (no NextAuth provider configured server-side), so every Configure/Connect
+   103→   103→   103→ * button is honestly DISABLED with a tooltip rather than firing a fake toast.
+   104→   104→   104→ */
+   105→   105→   105→const SSO_PROVIDERS = [
+   106→   106→   106→  { id: "saml", name: "SAML 2.0", desc: "Enterprise SSO via identity provider metadata.", icon: KeyRound },
+   107→   107→   107→  { id: "oidc", name: "OIDC", desc: "OpenID Connect for modern auth flows.", icon: Lock },
+   108→   108→   108→  { id: "google", name: "Google Workspace", desc: "Domain-restricted Google sign-in.", icon: Globe },
+   109→   109→   109→  { id: "entra", name: "Microsoft Entra", desc: "Azure AD / Entra ID federation.", icon: Building2 },
+   110→   110→   110→  { id: "okta", name: "Okta", desc: "Okta Workforce Identity integration.", icon: ShieldCheck },
+   111→   111→   111→] as const;
+   112→   112→   112→
+   113→   113→   113→const ENTERPRISE_TABS = [
+   114→   114→   114→  { id: "tenants", label: "Tenants", icon: Building2 },
+   115→   115→   115→  { id: "team", label: "Team & RBAC", icon: Users },
+   116→   116→   116→  { id: "audit", label: "Audit Logs", icon: ScrollText },
+   117→   117→   117→  { id: "compliance", label: "Compliance", icon: FileCheck },
+   118→   118→   118→  { id: "sso", label: "SSO", icon: KeyRound },
+   119→   119→   119→] as const;
+   120→   120→   120→
+   121→   121→   121→/* =====================================================================
+   122→   122→   122→   Enterprise — main export
+   123→   123→   123→   ===================================================================== */
+   124→   124→   124→export function Enterprise() {
+   125→   125→   125→  return (
+   126→   126→   126→    <section className="space-y-6">
+   127→   127→   127→      <SectionHeader
+   128→   128→   128→        kicker="ENTERPRISE // CONTROL PLANE"
+   129→   129→   129→        title="Enterprise"
+   130→   130→   130→        description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running AmolOS across the org."
+   131→   131→   131→        icon={Building2}
+   132→   132→   132→      />
+   133→   133→   133→
+   134→   134→   134→      <Tabs defaultValue="tenants" className="w-full">
+   135→   135→   135→        <TabsList className="h-9 flex-wrap">
+   136→   136→   136→          {ENTERPRISE_TABS.map((t) => (
+   137→   137→   137→            <TabsTrigger key={t.id} value={t.id} className="font-mono text-xs">
+   138→   138→   138→              <t.icon className="h-3.5 w-3.5" />
+   139→   139→   139→              {t.label}
+   140→   140→   140→            </TabsTrigger>
+   141→   141→   141→          ))}
+   142→   142→   142→        </TabsList>
+   143→   143→   143→
+   144→   144→   144→        <TabsContent value="tenants"><TenantsTab /></TabsContent>
+   145→   145→   145→        <TabsContent value="team"><TeamTab /></TabsContent>
+   146→   146→   146→        <TabsContent value="audit"><AuditTab /></TabsContent>
+   147→   147→   147→        <TabsContent value="compliance"><ComplianceTab /></TabsContent>
+   148→   148→   148→        <TabsContent value="sso"><SsoTab /></TabsContent>
+   149→   149→   149→      </Tabs>
+   150→   150→   150→    </section>
+   151→   151→   151→  );
+   152→   152→   152→}
+   153→   153→   153→
+   154→   154→   154→/* ---------- tab transition wrapper ---------- */
+   155→   155→   155→function TabPanel({ children, delay = 0 }: { children: React.ReactNode; delay?: number }) {
+   156→   156→   156→  return (
+   157→   157→   157→    <motion.div
+   158→   158→   158→      initial={{ opacity: 0, y: 8 }}
+   159→   159→   159→      animate={{ opacity: 1, y: 0 }}
+   160→   160→   160→      transition={{ duration: 0.28, delay, ease: [0.22, 1, 0.36, 1] }}
+   161→   161→   161→    >
+   162→   162→   162→      {children}
+   163→   163→   163→    </motion.div>
+   164→   164→   164→  );
+   165→   165→   165→}
+   166→   166→   166→
+   167→   167→   167→/* ---------- loading + empty states ---------- */
+   168→   168→   168→function LoadingState({ label = "Loading…" }: { label?: string }) {
+   169→   169→   169→  return (
+   170→   170→   170→    <GlassCard hover={false} className="p-0">
+   171→   171→   171→      <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
+   172→   172→   172→        <Loader2 className="h-4 w-4 animate-spin accent-cyan" />
+   173→   173→   173→        <span className="font-mono text-xs">{label}</span>
+   174→   174→   174→      </div>
+   175→   175→   175→    </GlassCard>
+   176→   176→   176→  );
+   177→   177→   177→}
+   178→   178→   178→
+   179→   179→   179→function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
+   180→   180→   180→  return (
+   181→   181→   181→    <GlassCard hover={false} className="p-0">
+   182→   182→   182→      <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+   183→   183→   183→        <AlertTriangle className="h-6 w-6 accent-red" />
+   184→   184→   184→        <p className="font-mono text-xs text-muted-foreground">{message}</p>
+   185→   185→   185→        {onRetry && (
+   186→   186→   186→          <Button onClick={onRetry} size="sm" variant="outline" className="font-mono text-xs">
+   187→   187→   187→            <Plug className="h-3.5 w-3.5" /> Retry
+   188→   188→   188→          </Button>
+   189→   189→   189→        )}
+   190→   190→   190→      </div>
+   191→   191→   191→    </GlassCard>
+   192→   192→   192→  );
+   193→   193→   193→}
+   194→   194→   194→
+   195→   195→   195→function EmptyState({
+   196→   196→   196→  icon: Icon,
+   197→   197→   197→  title,
+   198→   198→   198→  description,
+   199→   199→   199→  action,
+   200→   200→   200→}: {
+   201→   201→   201→  icon: React.ComponentType<{ className?: string }>;
+   202→   202→   202→  title: string;
+   203→   203→   203→  description: string;
+   204→   204→   204→  action?: React.ReactNode;
+   205→   205→   205→}) {
+   206→   206→   206→  return (
+   207→   207→   207→    <GlassCard hover={false} className="p-0">
+   208→   208→   208→      <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+   209→   209→   209→        <div className="rounded-full bg-white/5 p-3 ring-1 ring-white/10">
+   210→   210→   210→          <Icon className="h-5 w-5 text-muted-foreground" />
+   211→   211→   211→        </div>
+   212→   212→   212→        <div className="space-y-1">
+   213→   213→   213→          <p className="text-sm font-medium">{title}</p>
+   214→   214→   214→          <p className="max-w-sm text-xs text-muted-foreground">{description}</p>
+   215→   215→   215→        </div>
+   216→   216→   216→        {action && <div className="mt-2">{action}</div>}
+   217→   217→   217→      </div>
+   218→   218→   218→    </GlassCard>
+   219→   219→   219→  );
+   220→   220→   220→}
+   221→   221→   221→
+   222→   222→   222→/* =====================================================================
+   223→   223→   223→   1. Tenants — REAL: GET/POST /api/enterprise/tenants
+   224→   224→   224→   ===================================================================== */
+   225→   225→   225→function TenantsTab() {
+   226→   226→   226→  const [tenants, setTenants] = useState<Tenant[] | null>(null);
+   227→   227→   227→  const [loadError, setLoadError] = useState<string | null>(null);
+   228→   228→   228→  const [createOpen, setCreateOpen] = useState(false);
+   229→   229→   229→  const [creating, setCreating] = useState(false);
+   230→   230→   230→  const [form, setForm] = useState<{ name: string; plan: Tenant["plan"]; region: string; seats: string }>({
+   231→   231→   231→    name: "",
+   232→   232→   232→    plan: "team",
+   233→   233→   233→    region: "us-east-1",
+   234→   234→   234→    seats: "10",
+   235→   235→   235→  });
+   236→   236→   236→
+   237→   237→   237→  const fetchTenants = useCallback(async () => {
+   238→   238→   238→    setLoadError(null);
+   239→   239→   239→    try {
+   240→   240→   240→      const res = await fetch("/api/enterprise/tenants", { cache: "no-store" });
+   241→   241→   241→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   242→   242→   242→      const data = await res.json();
+   243→   243→   243→      setTenants(Array.isArray(data.tenants) ? (data.tenants as Tenant[]) : []);
+   244→   244→   244→    } catch (e) {
+   245→   245→   245→      setLoadError(e instanceof Error ? e.message : "Failed to load tenants");
+   246→   246→   246→      setTenants([]);
+   247→   247→   247→    }
+   248→   248→   248→  }, []);
+   249→   249→   249→
+   250→   250→   250→  useEffect(() => {
+   251→   251→   251→    void fetchTenants();
+   252→   252→   252→  }, [fetchTenants]);
+   253→   253→   253→
+   254→   254→   254→  const totals = useMemo(() => {
+   255→   255→   255→    const list = tenants ?? [];
+   256→   256→   256→    const seats = list.reduce((a, t) => a + (t.seats ?? 0), 0);
+   257→   257→   257→    const used = list.reduce((a, t) => a + (t.usedSeats ?? 0), 0);
+   258→   258→   258→    const projects = list.reduce((a, t) => a + (t.projects ?? 0), 0);
+   259→   259→   259→    const avg = list.length ? Math.round(list.reduce((a, t) => a + (t.score ?? 0), 0) / list.length) : 0;
+   260→   260→   260→    return { seats, used, projects, avg };
+   261→   261→   261→  }, [tenants]);
+   262→   262→   262→
+   263→   263→   263→  const submitCreate = async () => {
+   264→   264→   264→    if (!form.name.trim()) {
+   265→   265→   265→      toast.error("Tenant name is required");
+   266→   266→   266→      return;
+   267→   267→   267→    }
+   268→   268→   268→    const seatsNum = Number(form.seats);
+   269→   269→   269→    if (!Number.isFinite(seatsNum) || seatsNum < 1 || seatsNum > 10000) {
+   270→   270→   270→      toast.error("Seats must be a number between 1 and 10,000");
+   271→   271→   271→      return;
+   272→   272→   272→    }
+   273→   273→   273→    setCreating(true);
+   274→   274→   274→    try {
+   275→   275→   275→      const res = await fetch("/api/enterprise/tenants", {
+   276→   276→   276→        method: "POST",
+   277→   277→   277→        headers: { "Content-Type": "application/json" },
+   278→   278→   278→        body: JSON.stringify({
+   279→   279→   279→          name: form.name.trim(),
+   280→   280→   280→          plan: form.plan,
+   281→   281→   281→          region: form.region.trim() || "us-east-1",
+   282→   282→   282→          seats: seatsNum,
+   283→   283→   283→        }),
+   284→   284→   284→      });
+   285→   285→   285→      const data = await res.json().catch(() => ({}));
+   286→   286→   286→      if (!res.ok || !data.tenant) {
+   287→   287→   287→        throw new Error(data.error || `HTTP ${res.status}`);
+   288→   288→   288→      }
+   289→   289→   289→      toast.success("Tenant provisioned", {
+   290→   290→   290→        description: `${data.tenant.name} created in ${data.tenant.region}.`,
+   291→   291→   291→      });
+   292→   292→   292→      setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" });
+   293→   293→   293→      setCreateOpen(false);
+   294→   294→   294→      await fetchTenants();
+   295→   295→   295→    } catch (e) {
+   296→   296→   296→      toast.error("Failed to create tenant", {
+   297→   297→   297→        description: e instanceof Error ? e.message : "Unknown error",
+   298→   298→   298→      });
+   299→   299→   299→    } finally {
+   300→   300→   300→      setCreating(false);
+   301→   301→   301→    }
+   302→   302→   302→  };
+   303→   303→   303→
+   304→   304→   304→  const stats = [
+   305→   305→   305→    { l: "Tenants", v: tenants?.length ?? 0, c: "accent-cyan" },
+   306→   306→   306→    { l: "Seats used", v: `${totals.used}/${totals.seats}`, c: "accent-emerald" },
+   307→   307→   307→    { l: "Projects", v: totals.projects, c: "accent-violet" },
+   308→   308→   308→    { l: "Avg score", v: totals.avg || "—", c: totals.avg >= 85 ? "accent-emerald" : totals.avg ? "accent-amber" : "text-muted-foreground" },
+   309→   309→   309→  ];
+   310→   310→   310→
+   311→   311→   311→  return (
+   312→   312→   312→    <TabPanel>
+   313→   313→   313→      <div className="space-y-4">
+   314→   314→   314→        {/* quick stats */}
+   315→   315→   315→        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+   316→   316→   316→          {stats.map((s) => (
+   317→   317→   317→            <GlassCard key={s.l} className="p-4" hover={false}>
+   318→   318→   318→              <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{s.l}</p>
+   319→   319→   319→              <p className={cn("mt-1 font-mono text-2xl font-bold tabular-nums", s.c)}>{s.v}</p>
+   320→   320→   320→            </GlassCard>
+   321→   321→   321→          ))}
+   322→   322→   322→        </div>
+   323→   323→   323→
+   324→   324→   324→        <GlassCard hover={false} className="p-0">
+   325→   325→   325→          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
+   326→   326→   326→            <div className="flex items-center gap-2">
+   327→   327→   327→              <Building2 className="h-4 w-4 accent-cyan" />
+   328→   328→   328→              <span className="font-mono text-xs text-muted-foreground">
+   329→   329→   329→                TENANTS · {tenants ? tenants.length : "—"}
+   330→   330→   330→              </span>
+   331→   331→   331→            </div>
+   332→   332→   332→            <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" }); }}>
+   333→   333→   333→              <DialogTrigger asChild>
+   334→   334→   334→                <Button size="sm" className="font-mono text-xs">
+   335→   335→   335→                  <Plus className="h-3.5 w-3.5" /> New tenant
+   336→   336→   336→                </Button>
+   337→   337→   337→              </DialogTrigger>
+   338→   338→   338→              <DialogContent className="glass-strong">
+   339→   339→   339→                <DialogHeader>
+   340→   340→   340→                  <DialogTitle className="flex items-center gap-2">
+   341→   341→   341→                    <Building2 className="h-4 w-4 accent-cyan" /> Provision new tenant
+   342→   342→   342→                  </DialogTitle>
+   343→   343→   343→                  <DialogDescription>
+   344→   344→   344→                    Creates an isolated tenant with its own RBAC scope, API keys and seat pool. This action is recorded in the audit log.
+   345→   345→   345→                  </DialogDescription>
+   346→   346→   346→                </DialogHeader>
+   347→   347→   347→                <div className="space-y-4 py-2">
+   348→   348→   348→                  <div className="space-y-2">
+   349→   349→   349→                    <Label htmlFor="tenant-name">Tenant name</Label>
+   350→   350→   350→                    <Input
+   351→   351→   351→                      id="tenant-name"
+   352→   352→   352→                      placeholder="Acme Security"
+   353→   353→   353→                      value={form.name}
+   354→   354→   354→                      onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+   355→   355→   355→                      onKeyDown={(e) => e.key === "Enter" && submitCreate()}
+   356→   356→   356→                    />
+   357→   357→   357→                  </div>
+   358→   358→   358→                  <div className="grid gap-4 sm:grid-cols-2">
+   359→   359→   359→                    <div className="space-y-2">
+   360→   360→   360→                      <Label htmlFor="tenant-plan">Plan</Label>
+   361→   361→   361→                      <Select value={form.plan} onValueChange={(v) => setForm((f) => ({ ...f, plan: v as Tenant["plan"] }))}>
+   362→   362→   362→                        <SelectTrigger id="tenant-plan" className="w-full"><SelectValue /></SelectTrigger>
+   363→   363→   363→                        <SelectContent>
+   364→   364→   364→                          <SelectItem value="free">Free — 1 project, 3 seats</SelectItem>
+   365→   365→   365→                          <SelectItem value="team">Team — 10 projects, 10 seats</SelectItem>
+   366→   366→   366→                          <SelectItem value="business">Business — unlimited, 50 seats</SelectItem>
+   367→   367→   367→                          <SelectItem value="enterprise">Enterprise — custom, SSO+SCIM</SelectItem>
+   368→   368→   368→                        </SelectContent>
+   369→   369→   369→                      </Select>
+   370→   370→   370→                    </div>
+   371→   371→   371→                    <div className="space-y-2">
+   372→   372→   372→                      <Label htmlFor="tenant-seats">Seats</Label>
+   373→   373→   373→                      <Input
+   374→   374→   374→                        id="tenant-seats"
+   375→   375→   375→                        type="number"
+   376→   376→   376→                        min={1}
+   377→   377→   377→                        max={10000}
+   378→   378→   378→                        value={form.seats}
+   379→   379→   379→                        onChange={(e) => setForm((f) => ({ ...f, seats: e.target.value }))}
+   380→   380→   380→                      />
+   381→   381→   381→                    </div>
+   382→   382→   382→                  </div>
+   383→   383→   383→                  <div className="space-y-2">
+   384→   384→   384→                    <Label htmlFor="tenant-region">Region</Label>
+   385→   385→   385→                    <Select value={form.region} onValueChange={(v) => setForm((f) => ({ ...f, region: v }))}>
+   386→   386→   386→                      <SelectTrigger id="tenant-region" className="w-full"><SelectValue /></SelectTrigger>
+   387→   387→   387→                      <SelectContent>
+   388→   388→   388→                        <SelectItem value="us-east-1">us-east-1</SelectItem>
+   389→   389→   389→                        <SelectItem value="us-west-2">us-west-2</SelectItem>
+   390→   390→   390→                        <SelectItem value="eu-central-1">eu-central-1</SelectItem>
+   391→   391→   391→                        <SelectItem value="ap-southeast-1">ap-southeast-1</SelectItem>
+   392→   392→   392→                      </SelectContent>
+   393→   393→   393→                    </Select>
+   394→   394→   394→                  </div>
+   395→   395→   395→                </div>
+   396→   396→   396→                <DialogFooter>
+   397→   397→   397→                  <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</Button>
+   398→   398→   398→                  <Button onClick={submitCreate} disabled={creating}>
+   399→   399→   399→                    {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+   400→   400→   400→                    {creating ? "Provisioning…" : "Provision tenant"}
+   401→   401→   401→                  </Button>
+   402→   402→   402→                </DialogFooter>
+   403→   403→   403→              </DialogContent>
+   404→   404→   404→            </Dialog>
+   405→   405→   405→          </div>
+   406→   406→   406→
+   407→   407→   407→          {tenants === null && !loadError && <LoadingState label="Loading tenants…" />}
+   408→   408→   408→          {loadError && tenants !== null && (
+   409→   409→   409→            <ErrorState message={`Failed to load tenants: ${loadError}`} onRetry={fetchTenants} />
+   410→   410→   410→          )}
+   411→   411→   411→          {tenants !== null && !loadError && tenants.length === 0 && (
+   412→   412→   412→            <EmptyState
+   413→   413→   413→              icon={Building2}
+   414→   414→   414→              title="No tenants yet"
+   415→   415→   415→              description="Create your first tenant to start isolating projects, members and security policies."
+   416→   416→   416→              action={
+   417→   417→   417→                <Button size="sm" className="font-mono text-xs" onClick={() => setCreateOpen(true)}>
+   418→   418→   418→                  <Plus className="h-3.5 w-3.5" /> Create your first tenant
+   419→   419→   419→                </Button>
+   420→   420→   420→              }
+   421→   421→   421→            />
+   422→   422→   422→          )}
+   423→   423→   423→          {tenants !== null && tenants.length > 0 && (
+   424→   424→   424→            <div className="overflow-x-auto scrollbar-thin">
+   425→   425→   425→              <Table>
+   426→   426→   426→                <TableHeader>
+   427→   427→   427→                  <TableRow className="border-white/5 hover:bg-transparent">
+   428→   428→   428→                    <TableHead className="pl-4 text-muted-foreground">Tenant</TableHead>
+   429→   429→   429→                    <TableHead className="text-muted-foreground">Plan</TableHead>
+   430→   430→   430→                    <TableHead className="text-muted-foreground">Seats</TableHead>
+   431→   431→   431→                    <TableHead className="text-muted-foreground">Projects</TableHead>
+   432→   432→   432→                    <TableHead className="text-muted-foreground">Score</TableHead>
+   433→   433→   433→                    <TableHead className="pr-4 text-muted-foreground">Region</TableHead>
+   434→   434→   434→                  </TableRow>
+   435→   435→   435→                </TableHeader>
+   436→   436→   436→                <TableBody>
+   437→   437→   437→                  {tenants.map((t) => {
+   438→   438→   438→                    const seats = t.seats ?? 0;
+   439→   439→   439→                    const used = t.usedSeats ?? 0;
+   440→   440→   440→                    const pct = seats > 0 ? Math.min(100, Math.round((used / seats) * 100)) : 0;
+   441→   441→   441→                    return (
+   442→   442→   442→                      <TableRow key={t.id} className="border-white/5">
+   443→   443→   443→                        <TableCell className="pl-4">
+   444→   444→   444→                          <div className="flex items-center gap-3">
+   445→   445→   445→                            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400/20 to-fuchsia-500/20 font-mono text-xs font-bold ring-1 ring-white/10">
+   446→   446→   446→                              {initials(t.name)}
+   447→   447→   447→                            </div>
+   448→   448→   448→                            <div className="min-w-0">
+   449→   449→   449→                              <p className="truncate text-sm font-medium">{t.name}</p>
+   450→   450→   450→                              <p className="font-mono text-[10px] text-muted-foreground">{t.id}</p>
+   451→   451→   451→                            </div>
+   452→   452→   452→                          </div>
+   453→   453→   453→                        </TableCell>
+   454→   454→   454→                        <TableCell>
+   455→   455→   455→                          <Pill tone={PLAN_TONE[t.plan] ?? "muted"}>{t.plan}</Pill>
+   456→   456→   456→                        </TableCell>
+   457→   457→   457→                        <TableCell>
+   458→   458→   458→                          <div className="flex w-32 flex-col gap-1">
+   459→   459→   459→                            <span className="font-mono text-xs tabular-nums">
+   460→   460→   460→                              <span className="text-foreground">{used}</span>
+   461→   461→   461→                              <span className="text-muted-foreground"> / {seats}</span>
+   462→   462→   462→                            </span>
+   463→   463→   463→                            <div className="h-1.5 overflow-hidden rounded-full bg-white/5" role="progressbar" aria-label={`Seats ${used} of ${seats}`} aria-valuenow={used} aria-valuemin={0} aria-valuemax={seats}>
+   464→   464→   464→                              <div
+   465→   465→   465→                                className={cn(
+   466→   466→   466→                                  "h-full rounded-full",
+   467→   467→   467→                                  pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-amber-400" : "bg-emerald-400"
+   468→   468→   468→                                )}
+   469→   469→   469→                                style={{ width: `${pct}%` }}
+   470→   470→   470→                              />
+   471→   471→   471→                            </div>
+   472→   472→   472→                          </div>
+   473→   473→   473→                        </TableCell>
+   474→   474→   474→                        <TableCell className="font-mono text-sm tabular-nums">{t.projects ?? 0}</TableCell>
+   475→   475→   475→                        <TableCell>
+   476→   476→   476→                          {t.score ? (
+   477→   477→   477→                            <span className={cn("font-mono text-sm font-bold tabular-nums", scoreClass(t.score))}>
+   478→   478→   478→                              {t.score}
+   479→   479→   479→                            </span>
+   480→   480→   480→                          ) : (
+   481→   481→   481→                            <span className="font-mono text-xs text-muted-foreground">—</span>
+   482→   482→   482→                          )}
+   483→   483→   483→                        </TableCell>
+   484→   484→   484→                        <TableCell className="pr-4">
+   485→   485→   485→                          <span className="font-mono text-xs text-muted-foreground">{t.region || "—"}</span>
+   486→   486→   486→                        </TableCell>
+   487→   487→   487→                      </TableRow>
+   488→   488→   488→                    );
+   489→   489→   489→                  })}
+   490→   490→   490→                </TableBody>
+   491→   491→   491→              </Table>
+   492→   492→   492→            </div>
+   493→   493→   493→          )}
+   494→   494→   494→        </GlassCard>
+   495→   495→   495→      </div>
+   496→   496→   496→    </TabPanel>
+   497→   497→   497→  );
+   498→   498→   498→}
+   499→   499→   499→
+   500→   500→   500→/* =====================================================================
+   501→   501→   501→   2. Team & RBAC — REAL: GET/POST /api/enterprise/team
+   502→   502→   502→   ===================================================================== */
+   503→   503→   503→
+   504→   504→   504→type DbUser = {
+   505→   505→   505→  id: string;
+   506→   506→   506→  email: string;
+   507→   507→   507→  name?: string | null;
+   508→   508→   508→  role: string;
+   509→   509→   509→  tenantId?: string | null;
+   510→   510→   510→  mfa: boolean;
+   511→   511→   511→  status: string;
+   512→   512→   512→  lastActive?: string | Date | null;
+   513→   513→   513→  createdAt?: string | Date;
+   514→   514→   514→};
+   515→   515→   515→
+   516→   516→   516→function mapUserToMember(u: DbUser): TeamMember {
+   517→   517→   517→  // Coerce DB string role/status into the typed union; fall back safely.
+   518→   518→   518→  const role = (["owner", "admin", "analyst", "developer", "viewer"] as const).includes(u.role as TeamMember["role"])
+   519→   519→   519→    ? (u.role as TeamMember["role"])
+   520→   520→   520→    : "viewer";
+   521→   521→   521→  const status = (["active", "invited", "suspended"] as const).includes(u.status as TeamMember["status"])
+   522→   522→   522→    ? (u.status as TeamMember["status"])
+   523→   523→   523→    : "active";
+   524→   524→   524→  return {
+   525→   525→   525→    id: u.id,
+   526→   526→   526→    name: u.name?.trim() || u.email.split("@")[0] || "Member",
+   527→   527→   527→    email: u.email,
+   528→   528→   528→    role,
+   529→   529→   529→    status,
+   530→   530→   530→    lastActive: u.lastActive ? fmtRelative(u.lastActive) : "never",
+   531→   531→   531→    mfa: !!u.mfa,
+   532→   532→   532→  };
+   533→   533→   533→}
+   534→   534→   534→
+   535→   535→   535→function TeamTab() {
+   536→   536→   536→  const [members, setMembers] = useState<TeamMember[] | null>(null);
+   537→   537→   537→  const [loadError, setLoadError] = useState<string | null>(null);
+   538→   538→   538→  const [inviteOpen, setInviteOpen] = useState(false);
+   539→   539→   539→  const [inviting, setInviting] = useState(false);
+   540→   540→   540→  const [email, setEmail] = useState("");
+   541→   541→   541→  const [name, setName] = useState("");
+   542→   542→   542→  const [role, setRole] = useState<TeamMember["role"]>("developer");
+   543→   543→   543→
+   544→   544→   544→  const fetchTeam = useCallback(async () => {
+   545→   545→   545→    setLoadError(null);
+   546→   546→   546→    try {
+   547→   547→   547→      const res = await fetch("/api/enterprise/team", { cache: "no-store" });
+   548→   548→   548→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   549→   549→   549→      const data = await res.json();
+   550→   550→   550→      const list: DbUser[] = Array.isArray(data.team) ? data.team : [];
+   551→   551→   551→      setMembers(list.map(mapUserToMember));
+   552→   552→   552→    } catch (e) {
+   553→   553→   553→      setLoadError(e instanceof Error ? e.message : "Failed to load team");
+   554→   554→   554→      setMembers([]);
+   555→   555→   555→    }
+   556→   556→   556→  }, []);
+   557→   557→   557→
+   558→   558→   558→  useEffect(() => {
+   559→   559→   559→    void fetchTeam();
+   560→   560→   560→  }, [fetchTeam]);
+   561→   561→   561→
+   562→   562→   562→  const sendInvite = async () => {
+   563→   563→   563→    if (!email.includes("@") || email.length < 5) {
+   564→   564→   564→      toast.error("Enter a valid email address");
+   565→   565→   565→      return;
+   566→   566→   566→    }
+   567→   567→   567→    setInviting(true);
+   568→   568→   568→    try {
+   569→   569→   569→      const res = await fetch("/api/enterprise/team", {
+   570→   570→   570→        method: "POST",
+   571→   571→   571→        headers: { "Content-Type": "application/json" },
+   572→   572→   572→        body: JSON.stringify({
+   573→   573→   573→          email: email.trim(),
+   574→   574→   574→          name: name.trim() || undefined,
+   575→   575→   575→          role,
+   576→   576→   576→        }),
+   577→   577→   577→      });
+   578→   578→   578→      const data = await res.json().catch(() => ({}));
+   579→   579→   579→      if (!res.ok || !data.user) {
+   580→   580→   580→        throw new Error(data.error || `HTTP ${res.status}`);
+   581→   581→   581→      }
+   582→   582→   582→      toast.success("Invitation sent", {
+   583→   583→   583→        description: `${email} added as ${role}. They appear in the team list with status "invited".`,
+   584→   584→   584→      });
+   585→   585→   585→      setEmail("");
+   586→   586→   586→      setName("");
+   587→   587→   587→      setRole("developer");
+   588→   588→   588→      setInviteOpen(false);
+   589→   589→   589→      await fetchTeam();
+   590→   590→   590→    } catch (e) {
+   591→   591→   591→      toast.error("Failed to send invite", {
+   592→   592→   592→        description: e instanceof Error ? e.message : "Unknown error",
+   593→   593→   593→      });
+   594→   594→   594→    } finally {
+   595→   595→   595→      setInviting(false);
+   596→   596→   596→    }
+   597→   597→   597→  };
+   598→   598→   598→
+   599→   599→   599→  return (
+   600→   600→   600→    <TabPanel>
+   601→   601→   601→      <div className="space-y-4">
+   602→   602→   602→        <GlassCard hover={false} className="p-0">
+   603→   603→   603→          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
+   604→   604→   604→            <div className="flex items-center gap-2">
+   605→   605→   605→              <Users className="h-4 w-4 accent-magenta" />
+   606→   606→   606→              <span className="font-mono text-xs text-muted-foreground">
+   607→   607→   607→                MEMBERS · {members ? members.length : "—"}
+   608→   608→   608→              </span>
+   609→   609→   609→            </div>
+   610→   610→   610→            <Dialog open={inviteOpen} onOpenChange={(o) => { setInviteOpen(o); if (!o) { setEmail(""); setName(""); setRole("developer"); } }}>
+   611→   611→   611→              <DialogTrigger asChild>
+   612→   612→   612→                <Button size="sm" className="font-mono text-xs">
+   613→   613→   613→                  <UserPlus className="h-3.5 w-3.5" /> Invite member
+   614→   614→   614→                </Button>
+   615→   615→   615→              </DialogTrigger>
+   616→   616→   616→              <DialogContent className="glass-strong">
+   617→   617→   617→                <DialogHeader>
+   618→   618→   618→                  <DialogTitle className="flex items-center gap-2">
+   619→   619→   619→                    <UserPlus className="h-4 w-4 accent-cyan" /> Invite team member
+   620→   620→   620→                  </DialogTitle>
+   621→   621→   621→                  <DialogDescription>
+   622→   622→   622→                    Creates a member record with status &quot;invited&quot; and the role you pick. The invite is recorded in the audit log.
+   623→   623→   623→                  </DialogDescription>
+   624→   624→   624→                </DialogHeader>
+   625→   625→   625→                <div className="space-y-4 py-2">
+   626→   626→   626→                  <div className="space-y-2">
+   627→   627→   627→                    <Label htmlFor="invite-email">Email address</Label>
+   628→   628→   628→                    <Input
+   629→   629→   629→                      id="invite-email"
+   630→   630→   630→                      type="email"
+   631→   631→   631→                      placeholder="agent.scully@acme.io"
+   632→   632→   632→                      value={email}
+   633→   633→   633→                      onChange={(e) => setEmail(e.target.value)}
+   634→   634→   634→                      onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+   635→   635→   635→                    />
+   636→   636→   636→                  </div>
+   637→   637→   637→                  <div className="space-y-2">
+   638→   638→   638→                    <Label htmlFor="invite-name">Display name (optional)</Label>
+   639→   639→   639→                    <Input
+
+[showing lines 40-639 of 1349; use offset=640 with limit to continue reading]

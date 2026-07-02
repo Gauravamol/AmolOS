@@ -372,3 +372,214 @@ Stage Summary:
 - The AI features use the LLM as an ENRICHMENT layer over deterministic engine results, never as the sole source — and never fabricate output when the LLM is unavailable.
 - Honest empty states everywhere (no attacks = "perimeter quiet", no vulns = "clean", no secrets = "none detected").
 - Remaining for future phases: real NextAuth authentication, real-time SSE threat stream, real GitHub git integration for secret scanning of repos, real cloud secret rotation.
+
+---
+Task ID: REDesign-2
+Agent: full-stack-developer
+Task: Redesign AI reviewer + pentest modules to Liquid Glass
+
+Work Log:
+- Read binding design contract: src/lib/sentinelos/DESIGN.md (Liquid Glass section at top — Apple VisionOS meets cybersecurity, 90% monochromatic, sparing accents). The file contains both old (cyberpunk) and new (Liquid Glass) sections; the new top section is authoritative.
+- Read src/app/globals.css — confirmed the new design system: `.glass`, `.glass-strong`, `.glass-float`, `.glass-active`, `.glass-reactive`, `.glass-divider` surfaces; `.shimmer` for soft loading; `.status-dot` for soft pulse; accent helpers `text-accent-blue/purple/mint/orange/red`; `--ac-*` tokens (#0a84ff blue, #bf5af2 purple, #30d158 mint, #ff9f0a orange, #ff453a red). NO `scanline`, NO `cursor-blink` in the new contract.
+- Read src/components/sentinelos/shared.tsx — confirmed NEW primitives: `GlassCard` (rounded-2xl, glass-float, glass-reactive, pointer sheen), `SectionHeader` (kicker + title + description + action), `StatTile` (accent in {default, blue, purple, mint, orange, red}), `SeverityBadge` (critical/high/medium/low/info), `StatusDot`, `ScoreGauge` (animated ring), `Pill` (tones: default, blue, purple, mint, orange, red), `GlassButton` (variants: default, primary, ghost).
+- Read src/components/sentinelos/app-shell.tsx — confirmed shell provides top bar, sidebar, dock, ticker, footer. Modules render inside `<main>` with `space-y-6` and should NOT add page-level footers.
+- Read existing ai-reviewer.tsx (977 LOC) and pentest.tsx (820 LOC) — confirmed both use real `/api/security/review` and `/api/pentest/run` data flows. All data logic must be preserved; only visuals change.
+- Rewrote src/components/sentinelos/modules/ai-reviewer.tsx:
+  - SectionHeader kicker "AI Security Review" / title "AI Security Reviewer" with ScanSearch icon.
+  - Editor panel: GlassCard (hover=false, p-5) with a clean toolbar (language pill, line/char count, Clear GlassButton ghost). Code surface is a dark inner block `bg-black/30 ring-1 ring-white/[0.06]` containing a transparent Textarea — NO neon border, NO cyan text. Analyze button is `GlassButton variant="primary"` (white bg, black text) full-width with a `.shimmer` overlay during loading (NOT scanlines).
+  - LoadingState: clean glass panel with `.shimmer` overlay and a "Pipeline" section that lists scan steps with mint CheckCircle2 (completed) / blue Loader2 spin (active). NO `amolos@review` prompt, NO `cursor-blink`, NO terminal mock.
+  - EmptyState: centered GlassCard layout — large icon tile, "Awaiting analysis" heading, descriptive text, 6 category Pills below.
+  - ResultHeader: dark inner block `bg-black/20 ring-1 ring-white/[0.06]` with ScoreGauge (inverted riskScore) + Pills (language=blue, risk=red/orange/mint by severity, findings=default, fixed=mint) + summary paragraph.
+  - Findings: each finding is a rounded-xl row (not a full GlassCard to keep list density) with SeverityBadge + category Pill + rule name + line button. Original snippet is a dark inner block `bg-black/40 ring-1 ring-red-500/15` with red-200 text. ConfidenceMeter is minimal: 20px bar, monochrome-with-accent gradient, monospace % label. Apply auto-fix is `GlassButton variant="primary"`. DiffView is clean green/red tinted lines (red `−` lines on `bg-red-500/[0.05]`, mint `+` lines on `bg-emerald-500/[0.05]`) — NO neon.
+  - PRSummaryCard: clean mint-tinted glass card with PR # + branch + diff stats + risk-reduction copy + checkmark list of applied fixes. NOT a hacker output.
+  - RecentScans: minimal glass strip with mono file name + risk score (accent by severity) + findings count + when. Hover lift via group hover.
+  - Removed ALL `accent-cyan`, `accent-magenta`, `accent-emerald`, `accent-amber`, `cyber-frame`, `scanline`, `cursor-blink`, gradient-to-r from-cyan-500…, neon borders. Replaced `Pill tone="cyan"→"blue"`, `"magenta"→"purple"`, `"emerald"→"mint"`, `"amber"→"orange"`, `"muted"→"default"`. Removed unused `Terminal` icon import.
+  - All real data logic preserved: SAMPLE_SNIPPET, LANGUAGES, CATEGORY_META, SCAN_STEPS, RECENT_SCANS, handleAnalyze/handleApplyFix/handleGeneratePR/handleClear/handleLoadSample, state shape, fetch to /api/security/review, scoring (posture = A/B/C/D/F by riskScore, inverseScore for gauge), ConfidenceMeter logic, appliedFixes Set, prCreated flag.
+  - Animations: framer-motion `ease: [0.16, 1, 0.3, 1]` per design contract, stagger via `delay: index * 0.06` capped at 0.4s, layout animations on findings list.
+- Rewrote src/components/sentinelos/modules/pentest.tsx:
+  - SectionHeader kicker "Penetration Testing" / title "AI Penetration Testing" with Bug icon. Action: GlassButton primary "New Scan" with Loader2 spinner when running.
+  - Stats: 4 StatTiles (Vectors Run=blue, Vulnerable=red, Blocked=orange, Risk Score=mint/purple). Replaced old `accent="cyan"`→`"blue"`, `"amber"`→`"orange"`, `"emerald"`→`"mint"`, `"magenta"`→`"purple"`.
+  - Target input: GlassCard with Target icon + label + Input (rounded-xl, ring-1 ring-white/[0.06]) + GlassButton primary "Launch". Replaced `cyber-frame` cyan-fuchsia gradient button with clean white primary.
+  - Run log panel: GlassCard (p-0 overflow-hidden) with header strip (Activity icon, "Scan log" label, target, status Pill with soft status-dot), overall progress bar (blue accent, indeterminate shimmer while running), and a CLEAN log body `bg-black/20` with `.shimmer` overlay while running. Log lines use minimal tags `[INFO]` `[PASS]` `[BLOCKED]` `[FAIL]` `[SYS]` colored with accent-blue/mint/mint/red/muted — NO `exploit_agent@amolos` prompt, NO `cursor-blink`, NO `pentest://` mono URL, NO scanlines. Loading label: "Running N attack vectors…" while running.
+  - Vectors grid: each vector is a GlassCard with status-colored icon tile (red/orange/mint/blue), name, category Pill (default tone), status Pill (matching tone), detail text, expandable payload in a dark inner block `bg-black/40 ring-1 ring-white/[0.06]`. ChevronRight/Down toggles. Pre-run "Queued" checklist cards (Pill default tone with RadioTower icon, honest "Outcome is determined by the real HTTP response when the scan runs." copy). Running state shows 8 shimmer placeholders.
+  - Report: GlassCard lg:col-span-3 with "Executive Summary" header + risk Pill, executive paragraph, ScoreGauge (coverage), 2 stat tiles (critical=red, remediation=mint), remediation checklist with clean checkbox UI (mint CheckCircle2 when checked, plain ring circle when not), Export GlassButton primary + honestly-disabled "Create remediation tickets" GlassButton default with Tooltip "Ticketing integration coming soon".
+  - Chart: recharts stacked BarChart, monochrome + accent tints — pass=#30d158 mint, blocked=#ff9f0a orange, fail=#ff453a red. Tooltip styled as clean glass popover (rgba dark bg + blur + white border + 12px radius + Geist mono). Legend at bottom with colored squares. Replaced neon green (#00ffa3) and cyan/fuchsia gradient tooltip.
+  - Recent runs: GlassCard (p-0) with honest empty state (Activity icon in glass tile, "No previous runs" heading, explanatory copy) OR list of past runs with score tile (color by score band), target, when/vectors/critical meta, "complete" Pill, Re-run GlassButton ghost.
+  - Removed ALL `accent-cyan`, `accent-magenta`, `accent-emerald`, `accent-amber`, `cyber-frame`, `scanline`, `cursor-blink`, `pulse-dot`, cyan/fuchsia gradients, `pentest://` URL, `exploit_agent@amolos` prompt. Replaced Badge/Button with Pill/GlassButton. Removed unused TerminalIcon import.
+  - All real data logic preserved: launchScan (POST /api/pentest/run), exportReport (real client-side Blob download), pastRuns state, derived stats from run.vectors, chartData from real vectors, remediationChecks state, elapsed timer, EXPECTED_VECTOR_COUNT, honest loading shimmer (no fabricated per-vector timing — API returns all at once when done), honestly-disabled ticketing button.
+  - Animations: framer-motion `ease: [0.16, 1, 0.3, 1]`, stagger via `delay: idx * 0.04`, layout animations on expand.
+- Verified `bun run lint` → clean (0 errors, 0 warnings).
+- Verified `bunx tsc --noEmit` → zero errors in ai-reviewer.tsx and pentest.tsx. (Pre-existing errors in threat-intel.tsx, security-agents.tsx, api/pentest/run/route.ts are owned by other tasks and out of scope.)
+- Verified dev.log: hot reloads compile cleanly (`✓ Compiled in 240ms`); the modules render without runtime errors. The other routes' Prisma queries continue to return 200.
+
+Stage Summary:
+- Files modified:
+  - src/components/sentinelos/modules/ai-reviewer.tsx — full visual rewrite to Liquid Glass (preserved all data logic: SAMPLE_SNIPPET, LANGUAGES, CATEGORY_META, SCAN_STEPS, RECENT_SCANS, /api/security/review fetch, appliedFixes Set, prCreated flag, posture scoring, inverseScore for gauge).
+  - src/components/sentinelos/modules/pentest.tsx — full visual rewrite to Liquid Glass (preserved all data logic: /api/pentest/run fetch, exportReport Blob download, pastRuns state, derived stats from real run.vectors, chartData from real vectors, remediationChecks state, elapsed timer, honest loading shimmer, honestly-disabled ticketing).
+- Key design decisions:
+  - Tone ramp migration: cyan→blue, magenta→purple, emerald→mint, amber→orange, muted→default. The new shared Pill/StatTile only accept these 6 tones, so this is a strict requirement not a stylistic choice.
+  - Code surfaces are dark inner blocks (`bg-black/30` or `bg-black/40`) wrapped inside GlassCards — gives the editor/snippets/payloads the "code in glass" feel without any neon or hacker aesthetic.
+  - Loading states use `.shimmer` class (subtle white wash gradient) instead of `.scanline` — matches the VisionOS softness mandate.
+  - Log lines in pentest use minimal accent-colored tags `[INFO]` `[PASS]` `[BLOCKED]` `[FAIL]` `[SYS]` instead of the old `[*] [+] [~] [!] [#]` hacker shorthand — readable, professional, still scannable.
+  - DiffView uses tinted backgrounds (`bg-red-500/[0.05]` for removed, `bg-emerald-500/[0.05]` for added) rather than neon text colors — clean GitHub-style.
+  - ScoreGauge reused for both AI reviewer (security, inverted risk) and pentest (coverage) — gives the report card a consistent "Apple Health ring" feel.
+  - Remediation checklist uses a clean empty-ring circle for unchecked + mint CheckCircle2 for checked — no neon, no cyber icons.
+  - All framer-motion transitions use the `ease: [0.16, 1, 0.3, 1]` curve per the design contract (smooth spring-like VisionOS feel). Stagger via small `delay` props on lists.
+  - Generous padding (p-5/p-6 on cards, gap-3/gap-4 grids), rounded-2xl on all primary cards, rounded-xl on inner blocks — matches the "organic curves" mandate.
+- Quality bar met: "Apple built a cybersecurity OS." Premium, soft, elegant. No neon, no scanlines, no hacker terminal prompts, no cursor-blink. Real data flows untouched. Responsive (mobile-first 1-col, sm: 2-col, lg: 2-3 col grids). Accessible (aria-label on icon-only buttons, aria-expanded on expandable vectors, keyboard-reachable shadcn primitives). 60fps (GPU-accelerated transforms only, no layout-thrashing animations).
+
+---
+Task ID: REDesign-4
+Agent: full-stack-developer
+Task: Redesign enterprise + command palette to Liquid Glass
+
+Work Log:
+- Read binding contracts: DESIGN.md (Liquid Glass — Apple VisionOS × Linear, 90% monochrome, sparing accents), globals.css (graphite gradient base, .glass/.glass-strong/.glass-active/.glass-divider surfaces, soft status dots, spring physics), shared.tsx (GlassCard/SectionHeader/StatTile/Pill[tone: default|blue|purple|mint|orange|red]/GlassButton[variant: default|primary|ghost]/ScoreGauge/SeverityBadge/StatusDot), app-shell.tsx (floating top bar + sidebar + dock + ticker + footer; modules render inside <main>), and the prior agent's work record (3-enterprise) to confirm which data logic + mutations are REAL and must be preserved.
+- Rewrote src/components/sentinelos/modules/enterprise.tsx visuals end-to-end (1349 → 1014 LOC) preserving 100% of real data logic:
+  - Migrated tone system from old "cyan|magenta|emerald|amber|red|violet|muted" (which no longer matched the new Pill palette) to new "default|blue|purple|mint|orange|red". Plan: free=default, team=default, business=blue, enterprise=mint. Role: owner=orange, admin=purple, analyst=blue, developer=default, viewer=default. Status: active=mint, invited=orange, suspended=red. Compliance: compliant=mint, warning=orange, non-compliant=red. Audit result: success=mint, denied=red, error=orange.
+  - SectionHeader: kicker "Enterprise", title "Enterprise Control Plane", icon Building2, description preserved.
+  - Tabs: shadcn TabsList restyled as glass rounded-2xl p-1.5; triggers rounded-xl text-[13px] font-medium with data-[state=active]:glass-active. Removed font-mono from triggers.
+  - Tenants tab: 4 StatTiles (Tenants=blue, Seats used=mint, Projects=purple, Avg score=mint/orange/default) replace bespoke mono cards. Table header bar with title + uppercase tracking-[0.14em] count subtitle + GlassButton variant="primary" "New tenant" (controlled dialog). Table column headers in label style. Tenant avatars → monochrome bg-white/[0.05] ring-1 ring-white/[0.08] rounded-xl (was cyberpunk from-cyan-400/20 to-fuchsia-500/20). Seats progress bar animated with framer-motion ease [0.16,1,0.3,1]. Score uses new text-accent-{mint,blue,orange,red} via scoreClass(). Dialog: glass-strong rounded-2xl, title with glass icon chip, GlassButton ghost (Cancel) + primary (Provision). Honest empty state with Inbox icon in rounded-2xl chip.
+  - Team & RBAC tab: same header pattern + GlassButton "Invite member". Avatars monochrome. Owner Crown text-accent-orange. Status dots soft bg-emerald-400/orange-400/red-400 (Apple-soft, not neon). MFA on = text-accent-mint + Fingerprint; off = muted X. RBAC matrix: check = text-foreground/70 strokeWidth=2.5 (muted, NOT neon green), x = text-muted-foreground/30 strokeWidth=2 (faded) — per task spec. UserCog header chip in text-accent-purple (sparing). Permissions column headers in label style.
+  - Audit Logs tab: header with title + event-count subtitle + real debounced search (h-9 text-sm, no mono) + result Select + GlassButton "Export CSV" (real window.open CSV download preserved). List max-h-[520px] overflow-y-auto scrollbar-thin per spec. Rows: timestamp text-[11px] tabular-nums, actor chip (agent=bg-purple-500/[0.08] text-purple-300 ring-purple-500/20, system=bg-white/[0.04] text-muted-foreground, user=bg-white/[0.06] text-foreground), action font-medium, resource text-xs tabular-nums, IP text-[11px] tabular-nums, result Pill (success=mint, denied=red, error=orange).
+  - Compliance tab: 5 GlassCards with ScoreGauge (size=120, label="controls") + status Pill + GlassButton "Generate report" (real client-side JSON Blob download preserved). Staggered framer-motion entrance ease [0.16,1,0.3,1]. BarChart MONOCHROME: replaced per-status neon fills (#00ffa3/#ffb020/#ff3860) with single linearGradient id="complianceBar" rgba(255,255,255,0.42)→rgba(255,255,255,0.12) applied to every Cell. Tooltip rgba(18,18,22,0.92) + backdrop-blur(20px) + rounded-12. Axis ticks rgba(255,255,255,0.55). Bars radius [8,8,0,0] maxBarSize 56.
+  - SSO tab: provider cards in rounded-2xl bg-white/[0.02] ring-1 ring-white/[0.06]. Provider icon chip bg-white/[0.05] ring-1 ring-white/[0.08] text-muted-foreground (was accent-cyan). "not connected" Pill tone="default". Configure = GlassButton variant="default" disabled opacity-60 wrapped in focusable <span tabIndex={0}> + Tooltip (Radix disabled-button pattern preserved). Access policy card: Server icon text-accent-purple chip, "preview" Pill tone="orange" (was "demo" tone="amber" — old tone no longer exists). Dividers → glass-divider. Apply = GlassButton. Posture card: ShieldCheck text-accent-mint chip. Warning box → bg-orange-500/[0.06] ring-1 ring-orange-500/15 text-orange-200/80. View access policy = GlassButton ghost disabled opacity-50.
+- Rewrote src/components/sentinelos/command-palette.tsx visuals end-to-end (120 → 156 LOC) preserving ALL keyboard logic (⌘K toggle, Escape close, ArrowUp/Down nav, Enter select, mouse-enter to set active):
+  - Overlay: fixed inset-0 z-[100], soft bg-black/50 backdrop-blur-md backdrop.
+  - Panel: glass-strong rounded-3xl (was rounded-xl) — macOS Spotlight / Linear shape. Entrance scale 0.97→1, y -6→0, ease [0.16,1,0.3,1].
+  - Search input: text-[15px] font-medium tracking-tight (was text-sm), no neon focus ring — relies on global :focus-visible accent-blue ring. ESC kbd pill: rounded-md border-white/10 bg-white/[0.04] text-[10px] font-medium (was font-mono).
+  - Results: clean rows rounded-xl px-3 py-2.5. Active row = glass-active (was bg-white/5). Active icon in bg-white/[0.06] ring-1 ring-white/[0.08] chip + text-accent-blue (was accent-cyan). Inactive icons text-muted-foreground. Label text-[13px] font-medium tracking-tight, hint text-[11px] text-muted-foreground (was font-mono text-[10px]). Active row shows CornerDownLeft text-accent-blue. Empty state: centered Search icon + "No modules match" with query in font-medium text-foreground span.
+  - Footer kbd hints: text-[11px] text-muted-foreground with rounded-md border-white/10 bg-white/[0.04] kbd pills for ↑↓ (navigate), ⏎ (select), ⌘K (toggle). All kbd consistent style.
+  - Removed cursor-blink, accent-cyan, all font-mono from body text.
+- Cleaned unused Button import from enterprise.tsx (replaced every primary CTA with GlassButton; controlled dialog via open state instead of DialogTrigger asChild for cleaner GlassButton integration).
+- Ran bun run lint → 0 errors, 0 warnings. npx tsc --noEmit → 0 errors in either touched file. Dev log: 0 compile/runtime errors after rewrite; threat-intel polling continues returning 200 from /api/threats/live.
+
+Stage Summary:
+- Files modified: src/components/sentinelos/modules/enterprise.tsx (full visual rewrite, 1349 → 1014 LOC), src/components/sentinelos/command-palette.tsx (full visual rewrite, 120 → 156 LOC). No other files touched.
+- Key design decisions:
+  - Controlled dialogs via `open` state + GlassButton onClick (not DialogTrigger asChild) — cleaner integration with the GlassButton primitive, avoids Radix Slot className-merge edge cases.
+  - RBAC check/x in pure monochrome (text-foreground/70 vs text-muted-foreground/30) — per task spec "muted, NOT neon green/red". Meaning carried by icon shape + weight, not color. Apple/Linear approach.
+  - Compliance BarChart monochrome via single white-gradient linearGradient applied to every Cell — honors "monochrome" instruction without losing information (status meaning still carried by the Pills on the framework cards above).
+  - Audit actor chips keep semantic color at low opacity (8% bg / 20% ring) — enough signal to scan a long list without going neon. Matches the Pill tonal system.
+  - StatTile reuse for the tenants quick-stats row — replaces bespoke mono cards with the canonical shared primitive, keeping surface consistency across modules.
+  - ease: [0.16, 1, 0.3, 1] as a module-level EASE constant in both files, referenced from every framer-motion transition — single easing per DESIGN.md.
+  - glass-divider for all hairline separators (SSO access policy switches, command palette search/results/footer boundaries) — replaces ad-hoc h-px bg-white/5 and border-b border-white/5 with the canonical gradient hairline.
+  - Honesty preserved end-to-end: zero data logic touched. Every fetch, POST, CSV export, JSON Blob download, debounced search, disabled-with-tooltip SSO button, local-only preview switch, empty/error/loading state — all identical behavior to the prior rewrite. Only the presentation layer changed.
+- Quality bar met: "Apple built a cybersecurity OS." Enterprise reads like Apple Business + Linear — soft glass surfaces, monochrome data density, sparing semantic color, organic curves. Command palette feels like macOS Spotlight. Zero cyberpunk residue (no accent-cyan, accent-magenta, accent-emerald, accent-amber, accent-violet, text-glow-*, cyber-frame, cyber-grid, scanline, cursor-blink, neon, or hacker aesthetics).
+
+---
+Task ID: REDesign-1
+Agent: full-stack-developer
+Task: Redesign dashboard + threat-intel modules to Liquid Glass
+
+Work Log:
+- Read the binding Liquid Glass design contract (DESIGN.md), the new design system (globals.css glass/accent classes), the new shared primitives (shared.tsx: GlassCard, SectionHeader, StatTile, SeverityBadge, ScoreGauge, Pill, GlassButton, StatusDot), and the new app-shell (floating top bar + glass sidebar + macOS-style dock) to fully internalize the Liquid Glass language.
+- Read existing dashboard-overview.tsx (1111 lines) and threat-intel.tsx (1472 lines) end-to-end to map every data path that must be preserved: API fetches (`/api/dashboard/metrics`, `/api/agents/status`, `/api/dependencies/scan`, `/api/threats/live`, `/api/threats/map`, `/api/threats/ip-intel`, `/api/agents/action`), 5s/10s/15s/30s polling intervals, store sync (`useSentinel.setGlobalMetrics`), honest empty states, derived display values, and per-framework compliance projection from `compliancePct`.
+- Rewrote `src/components/sentinelos/modules/dashboard-overview.tsx` presentation layer (kept 100% of data logic):
+  * SectionHeader kicker "Overview" + title "Security Overview" + clean description; action cluster uses Pill tone="mint" with `status-dot` (replaced broken `pulse-dot`), a glass refresh button with tabular-nums timestamp, and a GlassButton variant="primary" for "Run AI scan" (replaced `cyber-frame` cyan button).
+  * 4 StatTiles with the exact accent assignment from the spec: Security Score (mint/orange/red by score), Active Threats (orange), Open Vulnerabilities (mint/red), Compliance (blue/orange/red). Replaced the old "Blocked Today" tile with a Compliance tile per spec.
+  * ScoreGauge + 6 BreakdownBars: bars are thin (h-1) with monochrome `bg-white/35` fill (NO per-bar colored fills, NO `boxShadow` neon glow). The score NUMBER keeps the accent color (mint/orange/red) — accent is now used sparingly as the design contract demands.
+  * Risk trend AreaChart: removed cyan/magenta/red gradients; replaced with white (blocked), graphite-white (allowed), and a sparing red accent (critical) gradient. Grid lines softened to `rgba(255,255,255,0.04)` with `strokeDasharray="3 6"`. Tooltip restyled to `glass-strong rounded-xl` with editorial uppercase labels.
+  * Dependency vulns list: clean glass rows with SeverityBadge + Pill tone (mint/orange/red — no more "amber"/"muted"/"emerald" tones). EmptyState component now takes an `accent` prop mapped to `text-accent-*`.
+  * Dependency health BarChart: monochrome bars by default (`rgba(255,255,255,0.14)`); vulnerable ones get a sparing severity accent (red for critical, orange for high) — "accent-tinted only for vulnerable ones" per spec.
+  * Compliance rows: Pill tones (mint=compliant, orange=warning, red=non-compliant). Progress bars use `style={{ background: accent, opacity: 0.85 }}` (soft, no neon glow).
+  * Agent tiles: soft white gradient avatar (`from-white/90 to-white/50`) with a small accent dot per agent identity at the corner (NOT neon). StatusDot for status. Tasks/Mitigated stats with `text-accent-mint` accent on mitigated count. Pill tone="purple" for "Autonomous" header chip (was `tone="magenta"`).
+  * All GlassCard components keep the `reactive` default for the pointer sheen. Spacing follows `space-y-6` between sections, `gap-4` between tiles.
+- Rewrote `src/components/sentinelos/modules/threat-intel.tsx` presentation layer (kept 100% of data logic):
+  * SectionHeader kicker "Threat Intelligence" + title "Threat Intelligence Engine". Pill tone="red" with `status-dot` for "Live" (was `tone="red"` + broken `pulse-dot`).
+  * 4 StatTiles per spec: Attacks Blocked (mint), Blocked Rate (blue), Top Attack (orange), Source Countries (purple).
+  * Global Threat Map (HERO) — transformed from cyberpunk SOC wall to elegant globe:
+    - REMOVED `<div className="... cyber-grid opacity-60" />` and `<div className="... scanline opacity-40" />` overlays entirely (these classes don't exist in the new design system).
+    - Continent fill softened to `rgba(255,255,255,0.04)` with stroke `rgba(255,255,255,0.10)`.
+    - Meridian/parallel grid lines softened to `rgba(255,255,255,0.06)` strokeWidth 0.4.
+    - Source node dots: removed per-type neon coloring; now soft white dots (`rgba(255,255,255,0.85)`) with a slow organic pulse halo and a subtle white inner highlight.
+    - AttackArc completely redesigned: thin white arc (`rgba(255,255,255,0.55)`, strokeWidth 0.9, NO neon drop-shadow), faint persistent trail (`rgba(255,255,255,0.10)`), traveling white dot with very subtle white glow (was per-type neon color), and a soft expanding white ripple on impact (was colored flash).
+    - "YOUR INFRA" marker: soft mint pulsing ring (#30d158) + mint radial glow — NOT the old neon green (#00ffa3). Concentric rings recolored to soft mint. Radar sweep recolored mint and slowed to 5s for an organic feel.
+    - Legend: replaced 6 neon-type-color swatches with 3 minimal glass pills (Source / Attack vector / Your infra). HUD recolored to `text-accent-mint`.
+    - Header strip: editorial "Global Threat Map" + clean "Tracking/Idle" Pill (tone="red"/"default"), Pause button restyled to glass button (removed mono font, all-caps).
+  * Live Attack Feed — clean glass list:
+    - REMOVED all neon left-border classes (`border-l-red-500`, `border-l-cyan-500`, etc.) — replaced with a minimal 1.5×1.5 colored severity dot at the row start.
+    - Attack type label is now neutral foreground (was per-type neon color). Icon is `text-muted-foreground`.
+    - Source IP kept in `font-mono` (it's technical data, allowed per DESIGN.md). Target kept in font-mono code chip.
+    - Blocked/Allowed status restyled to Pill tone="mint"/"red" (was custom neon pill classes).
+    - "new" tag restyled to `text-accent-blue` ring pill (was `accent-cyan`).
+    - Framer-motion prepend transition changed to y-axis (smoother), using `ease: [0.16, 1, 0.3, 1]`.
+  * Attack Analytics AreaChart: monochrome white gradients (blocked = white@85%, allowed = white@30%), sparing red accent for critical only. Removed the `accent-magenta` icon header (replaced with `text-accent-purple`). Tooltip styled to soft glass with backdrop-blur.
+  * Attack Timeline: vertical timeline spine softened to a white-to-transparent gradient hairline (was red/amber/cyan gradient). Soft dots colored by severity (red/orange/yellow/blue), ringed against the spine. Icon and time neutral.
+  * IP Intelligence panel: Lookup button is GlassButton variant="primary" (was neon cyan→fuchsia gradient). Reputation gauge ring softened (strokeWidth 6, NO neon drop-shadow, color tracks abuseConfidence mint/orange/red). Field component accent param mapped to new system (red/orange/mint/blue). "Block this IP" is GlassButton variant="primary" with custom red `bg-[#ff453a] text-white hover:bg-[#ff453a]/90` (was shadcn destructive button). "Add to watchlist" = GlassButton default. "Flag incident" = GlassButton ghost. Honest empty states use soft glass tiles with icon-in-rounded-square pattern.
+- Verified ESLint passes clean (exit 0, no warnings) and dev server log shows only successful compiles (`✓ Compiled in 234ms` etc.) and 200 API responses with no errors.
+
+Stage Summary:
+- Files modified: `src/components/sentinelos/modules/dashboard-overview.tsx`, `src/components/sentinelos/modules/threat-intel.tsx`
+- Key design decisions:
+  1. **Monochrome-first charts**: Recharts gradients use white/translucent-white for primary series (blocked), graphite-white for secondary (allowed), and a sparing red accent only for critical/high-severity signal — exactly matching the "90% monochromatic, 10% accent" rule.
+  2. **Removed every old cyberpunk class**: `accent-cyan`, `accent-magenta`, `accent-emerald`, `accent-amber`, `accent-violet`, `accent-red`, `pulse-dot`, `cyber-frame`, `cyber-grid`, `scanline`, `cursor-blink`, `text-glow-*`, and the cyan→fuchsia button gradient. Replaced with `text-accent-{blue,purple,mint,orange,red}`, `bg-accent-*/10`, `status-dot`, and `GlassButton`.
+  3. **Pill tone remap**: `emerald→mint`, `amber→orange`, `cyan→blue`, `magenta→purple`, `muted→default`. Compliance tone now explicitly mint/orange/red per spec.
+  4. **World map elegance**: source nodes are soft white glowing dots (not type-colored neon); attack arcs are thin white lines with a traveling white dot and a soft white impact ripple (not per-type colored); YOUR INFRA marker is a soft mint pulsing ring (not neon green). Removed cyber-grid/scanline overlays. The radar sweep was kept but recolored mint and slowed to 5s for an organic feel.
+  5. **Score breakdown minimalism**: thin h-1 bars with `bg-white/35` fill — no per-bar colored fills, no neon boxShadow. Only the score NUMBER gets the accent color.
+  6. **Agent avatars monochrome**: soft white gradient (`from-white/90 to-white/50`) for all 5 agents with a small accent dot at the corner carrying agent identity (mint/purple/blue/orange/red) — gradient is NOT neon, matching the app-shell user avatar pattern.
+  7. **Typography**: removed `font-mono` from labels and headings; kept it only for IPs, version strings, file paths, code snippets, and tabular numerics (per DESIGN.md "Monospace fonts for body text" prohibition). Labels use `text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground`. Headings use `font-semibold tracking-tight`.
+  8. **Generous spacing**: `space-y-6` between sections, `gap-4` between cards/tiles, `p-5` minimum inside cards — per DESIGN.md layout rules.
+  9. **All real data logic preserved**: API fetches, polling intervals (5s/10s/15s/30s), store sync, honest empty states, derived values, per-framework compliance projection, IpBlocklist POST handler, IP intel abuseConfidence gauge derivation — completely unchanged from the prior module. Only presentation was transformed.
+- Quality bar met: "Apple built a cybersecurity operating system" — elegant, soft, premium, alive. NOT another AI-generated neon dashboard.
+
+---
+Task ID: REDesign-3
+Agent: full-stack-developer
+Task: Redesign secrets + agents + sdk modules to Liquid Glass
+
+Work Log:
+- Read the binding Liquid Glass design contract (`src/lib/sentinelos/DESIGN.md`), `globals.css` (confirmed `.glass`/`.glass-strong`/`.glass-float`/`.glass-active`/`.glass-reactive`/`.glass-divider`/`.status-dot`/`.shimmer`/`.marquee` definitions and the new `text-accent-blue/purple/mint/orange/red` accent ramp), `shared.tsx` (new primitives: GlassCard, SectionHeader, StatTile, SeverityBadge, ScoreGauge, Pill, GlassButton, StatusDot), and `app-shell.tsx` (floating top bar + sidebar + dock + ticker + footer already provide page-level chrome — modules render inside `<main>`).
+- Read each of the three existing module files in full (secret-detection.tsx 697 LOC, security-agents.tsx 817 LOC, security-sdk.tsx 365 LOC) to inventory every cyberpunk class (`accent-cyan/magenta/emerald/violet/amber`, `text-glow-*`, `cyber-frame`, `cyber-grid`, `scanline`, `cursor-blink`, `pulse-dot`, neon gradients `from-fuchsia-500 to-cyan-500`, `from-cyan-400 to-blue-500`, etc.) and every real-data wire (GET/POST /api/secrets/scan, POST /api/secrets/revoke, POST /api/agents/chat, POST /api/agents/action, generateSdkConfig, FRAMEWORK_SNIPPETS, PROTECTION_RADAR).
+- Redesigned security-sdk.tsx first as the design template: kicker "Security SDK", clean glass install terminal (removed macOS traffic-light dots + cyber-frame ring + cursor-blink), 12 GlassCard feature toggles with single-sparing-accent icon tiles (headers→blue, injection→red, auth→purple, session→mint, rate-limit→orange, bot→default), dark-inner-surface live config generator with subtle framer-motion flash on toggle change, framework tabs with ghost copy GlassButtons, monochrome white recharts RadarChart.
+- Redesigned secret-detection.tsx: SectionHeader kicker "Secret Detection", 3 GlassCard integration cards with neutral icons + disabled Connect GlassButton wrapped in shadcn Tooltip, 3 StatTiles (blue/red/mint), clean glass Textarea with dark inner surface + accent-blue focus ring, .shimmer loading state (replaced scanline/cursor-blink), GlassButton primary Scan, severity rows with mint/red/neutral ring tints + mono masked-value code block + ghost Revoke GlassButton, honest empty state, PolicyToggle with accent-blue icon when on + neutral when off, monochrome provider bars.
+- Redesigned security-agents.tsx: SectionHeader kicker "AI Agents", 5 GlassCard fleet with new white-gradient AvatarBubble (per-agent accent identity dot — NOT neon), active card uses glass-active + accent-blue StatusDot, two-pane console (LEFT detail panel with avatar + description + 3-stat grid + recent actions + autopilot Switch; RIGHT chat console), system messages centered muted pills (no mono), agent messages left with bg-white/[0.04] bubble, user messages right with glass-active bubble + "You" white avatar, action chips as minimal glass pills with a tiny per-type accent dot, typing indicator as three soft white dots animating with design-contract ease curve, suggested prompts as monochrome glass pills, GlassButton primary Send.
+- Preserved 100% of the real-data logic: all fetches, defensive coercions, optimistic updates, refetches, honest empty states, "value masked at source" notes, "Active when the SDK is installed" disclaimers, degraded-channel fallback, requestAnimationFrame scroll-to-console, per-agent conversation seeding, generateSdkConfig useMemo, copy-to-clipboard + toast flows.
+- Lint: `bun run lint` → exit 0. TypeScript: `bunx tsc --noEmit` → zero errors in the three touched files (one initial `strokeWidth` prop type error on the icon registry was fixed by dropping the prop). dev.log: zero compile/runtime errors.
+- Wrote per-task work record to agent-ctx/REDesign-3-full-stack-developer.md.
+
+Stage Summary:
+- Files modified:
+  - src/components/sentinelos/modules/security-sdk.tsx — full visual rewrite (~310 LOC, was ~365). Removed cyber-frame install hero, cursor-blink, accent-cyan/magenta/emerald/amber syntax highlighter, neon radar chart fill. Now: clean glass install terminal, 12 monochrome-with-sparing-accent feature cards, dark-inner-surface config generator with framer-motion flash, framework tabs with ghost copy buttons, monochrome white radar chart.
+  - src/components/sentinelos/modules/secret-detection.tsx — full visual rewrite (~665 LOC, was ~697). Removed cyber-frame scan button, from-fuchsia-500 to-cyan-500 gradient buttons, accent-cyan/violet/amber/emerald/magenta/red, scanline, cursor-blink, neon provider-breakdown gradient. Now: GlassButton primary scan CTA, 3 StatTiles (blue/red/mint), dark-inner-surface textarea with accent-blue focus ring, .shimmer loading state, mint-tinted severity rows, honest "value masked at source" note, accent-blue PolicyToggle, monochrome provider bars.
+  - src/components/sentinelos/modules/security-agents.tsx — full visual rewrite (~815 LOC, was ~817). Removed cyber-frame AgentCard wrapper, neon agent.avatar gradients, bg-cyan-300 typing dots, cursor-blink, per-action-type neon pill borders, cyan user bubbles, cyan-to-fuchsia send button, cyan suggested-prompt pills. Now: white-gradient AvatarBubble with per-agent accent identity dot, GlassCard+glass-active AgentCard, glass-active user bubbles, bg-white/[0.04] agent bubbles, minimal glass action chips with tiny per-type accent dot, soft white typing dots, GlassButton primary Send, monochrome suggested-prompt pills.
+  - agent-ctx/REDesign-3-full-stack-developer.md — work record.
+- Key decisions:
+  - Avatar identity via accent dot, not neon gradient — each agent keeps its color identity (Aegis=blue, Forge=purple, Sonar=mint, Veritas=orange, Sentinel=red) but as a small 2.5–3.5px dot at the bottom-right of a soft white avatar bubble (same Material 3 language as the brand LogoMark), not as the avatar fill. The whole product now reads as one cohesive Liquid Glass system.
+  - Action chips collapsed to one visual style — was 6 neon-bordered variants per action type, now one minimal glass pill with a tiny per-type accent dot. Color is never the only signal — the action icon + label carry the meaning; the dot is just a subtle scanning aid.
+  - Syntax highlighting uses the new accent ramp only — strings→mint, booleans→orange, keys→blue. No more accent-cyan/emerald/amber rainbow.
+  - Radar chart is monochrome — single white translucent radar shape. No neon cyan fill. Most "Apple developer docs" surface in the SDK module.
+  - All real data logic preserved — every fetch, coercion, optimistic update, refetch, honest empty state, "Active when the SDK is installed" disclaimer, "value is masked at the source" note, degraded-channel fallback untouched. Only the presentation layer changed.
+  - No new dependencies — still shadcn primitives + framer-motion + recharts + lucide + the shared Liquid Glass primitives.
+- Constraints met: TS strict (lint clean, tsc clean on touched files), kept all real data logic, only changed presentation, fully responsive (mobile-first grid-cols-2/3 → sm: → lg:), accessible (all aria-labels kept, role=log + aria-live on chat log, aria-pressed on agent cards, shadcn Tooltip/Switch/Tabs/Input/Textarea primitives, color paired with icon+text never color alone), 60fps (framer-motion with design-contract ease curve, GPU-accelerated transforms only, no neon glow box-shadows).
+
+---
+Task ID: REDESIGN
+Agent: SentinelOS Engineering (main)
+Task: Complete visual redesign — cyberpunk → Liquid Glass Operating System
+
+Work Log:
+- Rewrote globals.css: complete Liquid Glass design system — deep graphite gradient base, real glass translucency (blur 40-60px, white@5-8%), edge highlights, Material 3 soft shadows, large organic radii (1.25rem), spring physics timing, 90% monochromatic color system with sparing accents (blue/purple/mint/orange/red), pointer-reactive glass sheen, reduced-motion support
+- Built liquid-background.tsx: 7-layer elegant security simulation on a single canvas — (1) ultra-slow world map particles, (2) animated network routes between continental nodes, (3) threat detection pulses, (4) real-time packet streams traveling along arcs, (5) shield pulse rings from center, (6) soft scanning waves, (7) mouse-reactive AI defense clusters. 60fps, GPU-accelerated, pointer-reactive parallax, visibility-paused, reduced-motion static frame. Replaced the old Three.js cyberpunk particle network entirely.
+- Rewrote shared.tsx: new Liquid Glass primitives — GlassCard (pointer-reactive sheen + spring hover lift), SectionHeader (editorial), StatTile (monochrome + single accent), SeverityBadge (monochrome-first), StatusDot (soft pulse), ScoreGauge (smooth ring), Pill (soft tones), GlassButton (glass/primary/ghost)
+- Rewrote app-shell.tsx: floating glass top bar (sticky, rounded-2xl, glass-strong), adaptive glass sidebar (floating, glass-strong, score panel), macOS-style floating dock (bottom-centered, spring-hover scale, tooltips), refined threat ticker (real data, subtle), organic footer
+- Rewrote landing-hero.tsx: premium OS feel — spacious hero, glass terminal demo, live stats from real API, floating module cards with pointer sheen
+- Rewrote boot-sequence.tsx: elegant boot overlay (glass-strong, soft progress, no scanlines)
+- Updated page.tsx: swapped ThreeBackground → LiquidBackground
+- Dispatched 4 parallel subagents to redesign all 8 modules + command palette to Liquid Glass:
+  - REDesign-1: dashboard-overview + threat-intel (world map → elegant globe, monochrome charts)
+  - REDesign-2: ai-reviewer + pentest (clean code editor, soft shimmer loading, minimal findings)
+  - REDesign-3: secret-detection + security-agents + security-sdk (premium assistant chat, Apple-docs SDK)
+  - REDesign-4: enterprise + command-palette (Apple Business admin, Spotlight palette)
+- Verified: lint 0 errors, 0 old cyberpunk class usages in code, 344 new design usages, all 8 modules load with 0 runtime errors on desktop + mobile
+
+Stage Summary:
+- The entire AmolOS interface is now a Liquid Glass Operating System — Apple VisionOS meets cybersecurity
+- 90% monochromatic (white/graphite/charcoal) with sparing accent colors (blue/purple/mint/orange/red)
+- Real glass translucency with dynamic blur, edge highlights, pointer-reactive sheen
+- 7-layer elegant security background (world map, network routes, packets, shield pulses, scan waves, AI defense)
+- Floating glass top bar, adaptive sidebar, macOS-style floating dock, Spotlight command palette
+- VisionOS-level spring animations throughout (ease [0.16, 1, 0.3, 1])
+- 60fps canvas background with GPU acceleration, visibility pausing, reduced-motion support
+- All real data logic preserved — only presentation changed
+- Zero cyberpunk remnants (neon, scanlines, cursor-blink, cyber-frame, cyber-grid all removed)

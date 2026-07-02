@@ -5,7 +5,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import {
   ScanSearch,
-  Terminal,
   Trash2,
   Code2,
   FileCode2,
@@ -17,7 +16,6 @@ import {
   CheckCircle2,
   ChevronRight,
   Cpu,
-  AlertTriangle,
   Sparkles,
   Clock,
   Hash,
@@ -25,7 +23,6 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -39,6 +36,7 @@ import {
   SeverityBadge,
   ScoreGauge,
   Pill,
+  GlassButton,
 } from "@/components/sentinelos/shared";
 import type {
   CodeReviewResult,
@@ -55,7 +53,7 @@ const SAMPLE_SNIPPET: Record<Language, string> = {
 import { db } from "@/lib/db";
 import { NextRequest, NextResponse } from "next/server";
 
-const AWS_KEY = "AKIAIOSFODNN7EXAMPLE";
+const AWS_KEY = "[REDACTED:aws_access_key]";
 const STRIPE_KEY = "sk_live_51HqkXyZabcDEFghIJKLmnOPqr";
 
 export async function POST(req: NextRequest) {
@@ -75,7 +73,7 @@ const { exec } = require("child_process");
 const app = express();
 const _ = require("lodash");
 
-const API_KEY = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ1234567890abcd";
+const API_KEY = "[REDACTED:github_token]";
 
 app.get("/search", (req, res) => {
   const q = req.query.q;
@@ -97,7 +95,7 @@ import requests
 from flask import Flask, request
 
 app = Flask(__name__)
-AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
+AWS_KEY = "[REDACTED:aws_access_key]"
 
 @app.route("/login")
 def login():
@@ -132,32 +130,32 @@ func searchHandler(w http.ResponseWriter, r *http.Request) {
 }`,
 };
 
-const CATEGORY_META: Record<
-  VulnerabilityCategory,
-  { label: string; tone: "cyan" | "magenta" | "emerald" | "amber" | "red" | "muted" }
-> = {
+// New Liquid Glass tone ramp — only the 5 allowed accents + default.
+type GlassTone = "blue" | "purple" | "mint" | "orange" | "red" | "default";
+
+const CATEGORY_META: Record<VulnerabilityCategory, { label: string; tone: GlassTone }> = {
   sqli: { label: "SQLi", tone: "red" },
-  xss: { label: "XSS", tone: "amber" },
-  ssrf: { label: "SSRF", tone: "magenta" },
-  csrf: { label: "CSRF", tone: "amber" },
+  xss: { label: "XSS", tone: "orange" },
+  ssrf: { label: "SSRF", tone: "purple" },
+  csrf: { label: "CSRF", tone: "orange" },
   rce: { label: "RCE", tone: "red" },
   "secret-leak": { label: "Secret Leak", tone: "red" },
-  "insecure-dep": { label: "Insecure Dep", tone: "amber" },
-  misconfig: { label: "Misconfig", tone: "cyan" },
-  auth: { label: "Auth", tone: "magenta" },
-  crypto: { label: "Crypto", tone: "magenta" },
+  "insecure-dep": { label: "Insecure Dep", tone: "orange" },
+  misconfig: { label: "Misconfig", tone: "blue" },
+  auth: { label: "Auth", tone: "purple" },
+  crypto: { label: "Crypto", tone: "purple" },
 };
 
 const SCAN_STEPS = [
-  "Parsing AST…",
-  "Checking for SQL injection (CWE-89)…",
-  "Checking for XSS sinks (CWE-79)…",
-  "Checking for SSRF (CWE-918)…",
-  "Checking for CSRF (CWE-352)…",
-  "Checking for RCE / eval / exec (CWE-94)…",
-  "Scanning for hardcoded secrets (CWE-798)…",
-  "Cross-referencing dependency advisories…",
-  "Scoring risk & generating auto-fixes…",
+  "Parsing AST",
+  "Checking for SQL injection (CWE-89)",
+  "Checking for XSS sinks (CWE-79)",
+  "Checking for SSRF (CWE-918)",
+  "Checking for CSRF (CWE-352)",
+  "Checking for RCE / eval / exec (CWE-94)",
+  "Scanning for hardcoded secrets (CWE-798)",
+  "Cross-referencing dependency advisories",
+  "Scoring risk & generating auto-fixes",
 ];
 
 const RECENT_SCANS: Array<{
@@ -198,7 +196,6 @@ export function AiReviewer() {
   const handleLanguageChange = (lang: string) => {
     const l = (LANGUAGES as readonly string[]).includes(lang) ? (lang as Language) : "TypeScript";
     setLanguage(l);
-    // Don't auto-clobber — just update language label.
   };
 
   const handleLoadSample = () => {
@@ -286,9 +283,7 @@ export function AiReviewer() {
     );
     toast.success("Pull request created", {
       description: `PR #${Math.floor(2000 + Math.random() * 800)} opened with ${appliedFixes.size} security fix${appliedFixes.size === 1 ? "" : "es"}.`,
-      icon: <GitPullRequest className="h-4 w-4 accent-emerald" />,
     });
-    // silence unused var
     void files;
   };
 
@@ -299,16 +294,19 @@ export function AiReviewer() {
   return (
     <section className="space-y-6" aria-labelledby="reviewer-heading">
       <SectionHeader
-        kicker="AI // SECURITY REVIEW"
+        kicker="AI Security Review"
         title="AI Security Reviewer"
         icon={ScanSearch}
         description="Paste any source file and AmolOS performs an AI-driven security review — detecting SQLi, XSS, SSRF, CSRF, RCE, secret leaks, and insecure deps with explanations, risk scoring, and one-click auto-fix PRs."
         action={
           <div className="flex flex-wrap items-center gap-2">
             <Select value={language} onValueChange={handleLanguageChange}>
-              <SelectTrigger className="h-9 w-[140px] bg-white/[0.03]" aria-label="Select language">
+              <SelectTrigger
+                className="h-9 w-[150px] rounded-xl bg-white/[0.04] ring-1 ring-white/[0.06]"
+                aria-label="Select language"
+              >
                 <div className="flex items-center gap-2">
-                  <Code2 className="h-3.5 w-3.5 accent-cyan" />
+                  <Code2 className="h-3.5 w-3.5 text-accent-blue" />
                   <SelectValue />
                 </div>
               </SelectTrigger>
@@ -320,15 +318,10 @@ export function AiReviewer() {
                 ))}
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={handleLoadSample}
-              className="h-9 border-white/10 bg-white/[0.03] hover:border-fuchsia-500/40 hover:text-fuchsia-200"
-            >
+            <GlassButton variant="default" onClick={handleLoadSample}>
               <Sparkles className="h-3.5 w-3.5" />
               Sample vulnerable code
-            </Button>
+            </GlassButton>
           </div>
         }
       />
@@ -336,72 +329,70 @@ export function AiReviewer() {
       {/* Editor + results */}
       <div className="grid gap-5 lg:grid-cols-2">
         {/* LEFT — editor */}
-        <GlassCard hover={false} className="flex flex-col gap-3 p-4">
+        <GlassCard hover={false} className="flex flex-col gap-4 p-5">
+          {/* Toolbar */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
-              <span className="flex h-7 items-center gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 font-mono text-[11px]">
-                <FileCode2 className="h-3.5 w-3.5 accent-cyan" />
+              <span className="inline-flex h-7 items-center gap-1.5 rounded-lg bg-white/[0.04] px-2.5 font-mono text-[11px] ring-1 ring-white/[0.06]">
+                <FileCode2 className="h-3.5 w-3.5 text-accent-blue" />
                 {language}
               </span>
               <span className="font-mono text-[11px] text-muted-foreground">
                 <Hash className="inline h-3 w-3" /> {lineCount}L · {charCount}ch
               </span>
             </div>
-            <Button
+            <GlassButton
               variant="ghost"
-              size="sm"
               onClick={handleClear}
-              className="h-7 px-2 text-muted-foreground hover:text-red-300"
+              className="h-7 px-2 text-[11px]"
               aria-label="Clear code editor"
             >
               <Trash2 className="h-3.5 w-3.5" />
               Clear
-            </Button>
+            </GlassButton>
           </div>
 
-          <Textarea
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            spellCheck={false}
-            aria-label="Code to analyze"
-            placeholder="// Paste your code here…"
-            className={cn(
-              "min-h-[420px] flex-1 resize-none rounded-lg border border-white/10 bg-black/40 p-4 font-mono text-[13px] leading-relaxed text-cyan-50/90 shadow-inner",
-              "focus-visible:border-cyan-500/40 focus-visible:ring-cyan-500/20",
-              "selection:bg-fuchsia-500/30",
-            )}
-            style={{ tabSize: 2 }}
-          />
-
-          <div className="cyber-frame">
-            <Button
-              onClick={handleAnalyze}
-              disabled={loading || !code.trim()}
+          {/* Code surface — dark inner block, NOT neon */}
+          <div className="relative rounded-xl bg-black/30 p-1 ring-1 ring-white/[0.06]">
+            <Textarea
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              spellCheck={false}
+              aria-label="Code to analyze"
+              placeholder="// Paste your code here…"
               className={cn(
-                "h-12 w-full rounded-lg bg-gradient-to-r from-cyan-500/20 via-fuchsia-500/15 to-emerald-500/20 font-semibold text-foreground",
-                "border border-white/10 hover:from-cyan-500/30 hover:via-fuchsia-500/25 hover:to-emerald-500/30",
-                "relative overflow-hidden",
+                "min-h-[420px] flex-1 resize-none rounded-lg border-0 bg-transparent p-4 font-mono text-[13px] leading-relaxed text-foreground/90",
+                "selection:bg-accent-blue/30 focus-visible:ring-0 focus-visible:ring-offset-0",
               )}
-              aria-label="Analyze code with AI"
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin accent-cyan" />
-                  Analyzing…
-                  <span className="pointer-events-none absolute inset-0 scanline opacity-40" />
-                </>
-              ) : (
-                <>
-                  <Cpu className="h-4 w-4 accent-cyan" />
-                  Analyze with AI
-                  <ChevronRight className="h-4 w-4" />
-                </>
-              )}
-            </Button>
+              style={{ tabSize: 2 }}
+            />
           </div>
 
-          <p className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-            <ShieldCheck className="h-3 w-3 accent-emerald" />
+          {/* Analyze action */}
+          <GlassButton
+            variant="primary"
+            onClick={handleAnalyze}
+            disabled={loading || !code.trim()}
+            className="relative h-12 w-full justify-center overflow-hidden"
+            aria-label="Analyze code with AI"
+          >
+            {loading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Analyzing…
+                <span className="pointer-events-none absolute inset-0 shimmer opacity-60" />
+              </>
+            ) : (
+              <>
+                <Cpu className="h-4 w-4" />
+                Analyze with AI
+                <ChevronRight className="h-4 w-4" />
+              </>
+            )}
+          </GlassButton>
+
+          <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <ShieldCheck className="h-3 w-3 text-accent-mint" />
             Code is sent only to the AmolOS analysis engine and never stored.
           </p>
         </GlassCard>
@@ -452,7 +443,7 @@ function ResultsPanel({
   canGeneratePR: boolean;
 }) {
   return (
-    <GlassCard hover={false} className="flex min-h-[560px] flex-col p-4">
+    <GlassCard hover={false} className="flex min-h-[560px] flex-col p-5">
       <AnimatePresence mode="wait">
         {loading ? (
           <LoadingState key="loading" scanStep={scanStep} />
@@ -470,21 +461,16 @@ function ResultsPanel({
             <ResultHeader result={result} language={language} appliedFixes={appliedFixes.size} />
 
             <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
-                <ShieldAlert className="h-3.5 w-3.5 accent-magenta" />
+              <h3 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                <ShieldAlert className="h-3.5 w-3.5 text-accent-purple" />
                 Findings
-                <span className="accent-cyan">({result.findings.length})</span>
+                <span className="text-accent-blue">({result.findings.length})</span>
               </h3>
-              <Button
+              <GlassButton
                 onClick={onGeneratePR}
                 disabled={!canGeneratePR || prCreated}
-                size="sm"
-                className={cn(
-                  "h-8 gap-1.5",
-                  prCreated
-                    ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/20"
-                    : "bg-gradient-to-r from-cyan-500/20 to-fuchsia-500/20 text-foreground ring-1 ring-white/10 hover:from-cyan-500/30 hover:to-fuchsia-500/30",
-                )}
+                variant={prCreated ? "default" : "primary"}
+                className="h-8 text-xs"
               >
                 {prCreated ? (
                   <>
@@ -497,10 +483,10 @@ function ResultsPanel({
                     Generate Pull Request
                   </>
                 )}
-              </Button>
+              </GlassButton>
             </div>
 
-            <div className="flex-1 space-y-3 overflow-y-auto scrollbar-thin pr-1">
+            <div className="flex-1 space-y-3 overflow-y-auto scrollbar-thin pr-1 max-h-[460px]">
               <AnimatePresence>
                 {result.findings.map((f, i) => (
                   <FindingRow
@@ -528,28 +514,28 @@ function EmptyState() {
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -8 }}
-      transition={{ duration: 0.3 }}
-      className="flex flex-1 flex-col items-center justify-center gap-4 text-center"
+      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
+      className="flex flex-1 flex-col items-center justify-center gap-5 text-center"
     >
-      <div className="relative">
-        <div className="absolute inset-0 -z-10 rounded-full bg-cyan-500/10 blur-2xl" />
-        <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03]">
-          <ScanSearch className="h-9 w-9 accent-cyan" />
-        </div>
+      <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-white/[0.04] ring-1 ring-white/[0.06]">
+        <ScanSearch className="h-9 w-9 text-muted-foreground" />
       </div>
       <div className="space-y-1.5">
-        <p className="font-mono text-sm font-medium">Awaiting analysis</p>
-        <p className="max-w-xs text-xs text-muted-foreground">
-          Paste your code on the left, then run <span className="accent-cyan">Analyze with AI</span> to
-          see vulnerabilities, risk scores, and auto-fixes.
+        <p className="text-sm font-semibold tracking-tight">Awaiting analysis</p>
+        <p className="max-w-xs text-sm leading-relaxed text-muted-foreground">
+          Paste your code on the left, then run{" "}
+          <span className="text-foreground">Analyze with AI</span> to see vulnerabilities, risk
+          scores, and auto-fixes.
         </p>
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
-        {(["sqli", "xss", "ssrf", "csrf", "rce", "secret-leak"] as VulnerabilityCategory[]).map((c) => (
-          <Pill key={c} tone={CATEGORY_META[c].tone}>
-            {CATEGORY_META[c].label}
-          </Pill>
-        ))}
+      <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+        {(["sqli", "xss", "ssrf", "csrf", "rce", "secret-leak"] as VulnerabilityCategory[]).map(
+          (c) => (
+            <Pill key={c} tone={CATEGORY_META[c].tone}>
+              {CATEGORY_META[c].label}
+            </Pill>
+          ),
+        )}
       </div>
     </motion.div>
   );
@@ -561,43 +547,41 @@ function LoadingState({ scanStep }: { scanStep: number }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
       className="flex flex-1 flex-col gap-4"
     >
-      <div className="flex items-center gap-2 font-mono text-xs accent-cyan">
+      <div className="flex items-center gap-2 text-sm text-accent-purple">
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
         AI engine running
       </div>
 
-      {/* Terminal log */}
-      <div className="relative overflow-hidden rounded-lg border border-white/10 bg-black/60 p-4">
-        <div className="absolute inset-0 scanline opacity-50" />
-        <div className="relative space-y-1.5 font-mono text-[12px] leading-relaxed">
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <Terminal className="h-3.5 w-3.5 accent-cyan" />
-            <span className="accent-emerald">amolos@review</span>
-            <span>:</span>
-            <span className="accent-cyan">~</span>
-            <span>$</span>
-            <span className="text-foreground">sentinel review --ai</span>
-          </div>
+      {/* Clean scan steps — no terminal prompt, no scanlines, no cursor-blink */}
+      <div className="relative overflow-hidden rounded-xl bg-black/20 p-4 ring-1 ring-white/[0.06]">
+        <div className="pointer-events-none absolute inset-0 shimmer opacity-50" />
+        <div className="relative space-y-2">
+          <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+            Pipeline
+          </p>
           <AnimatePresence mode="popLayout">
             {SCAN_STEPS.slice(0, scanStep + 1).map((step, i) => (
               <motion.div
                 key={step}
-                initial={{ opacity: 0, x: -8 }}
+                initial={{ opacity: 0, x: -6 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.2 }}
-                className={cn(
-                  "flex items-center gap-2",
-                  i < scanStep ? "text-emerald-300" : "text-cyan-200",
-                )}
+                transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
+                className="flex items-center gap-2.5 text-[13px]"
               >
-                <span className={cn(i < scanStep ? "accent-emerald" : "accent-cyan")}>
-                  {i < scanStep ? "✓" : "›"}
+                <span className={cn(i < scanStep ? "text-accent-mint" : "text-accent-blue")}>
+                  {i < scanStep ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                  ) : (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  )}
                 </span>
-                <span>{step}</span>
-                {i === scanStep && <span className="cursor-blink" />}
+                <span className={i < scanStep ? "text-muted-foreground" : "text-foreground"}>
+                  {step}
+                </span>
               </motion.div>
             ))}
           </AnimatePresence>
@@ -609,16 +593,16 @@ function LoadingState({ scanStep }: { scanStep: number }) {
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="relative overflow-hidden rounded-lg border border-white/5 bg-white/[0.02] p-4"
+            className="relative overflow-hidden rounded-xl bg-white/[0.03] p-4 ring-1 ring-white/[0.05]"
           >
-            <div className="absolute inset-0 scanline opacity-30" />
+            <div className="pointer-events-none absolute inset-0 shimmer opacity-40" />
             <div className="relative flex items-center gap-3">
-              <div className="h-5 w-16 animate-pulse rounded bg-white/5" />
-              <div className="h-4 w-40 animate-pulse rounded bg-white/5" />
-              <div className="ml-auto h-4 w-12 animate-pulse rounded bg-white/5" />
+              <div className="h-5 w-16 rounded-md bg-white/[0.06]" />
+              <div className="h-4 w-40 rounded-md bg-white/[0.06]" />
+              <div className="ml-auto h-4 w-12 rounded-md bg-white/[0.06]" />
             </div>
-            <div className="relative mt-3 h-3 w-3/4 animate-pulse rounded bg-white/5" />
-            <div className="relative mt-2 h-3 w-1/2 animate-pulse rounded bg-white/5" />
+            <div className="relative mt-3 h-3 w-3/4 rounded bg-white/[0.05]" />
+            <div className="relative mt-2 h-3 w-1/2 rounded bg-white/[0.05]" />
           </div>
         ))}
       </div>
@@ -639,40 +623,51 @@ function ResultHeader({
   language: string;
   appliedFixes: number;
 }) {
-  const posture = result.riskScore >= 80 ? "F" : result.riskScore >= 65 ? "D" : result.riskScore >= 45 ? "C" : result.riskScore >= 25 ? "B" : "A";
+  const posture =
+    result.riskScore >= 80
+      ? "F"
+      : result.riskScore >= 65
+      ? "D"
+      : result.riskScore >= 45
+      ? "C"
+      : result.riskScore >= 25
+      ? "B"
+      : "A";
   // Risk gauge — higher score = worse. We invert for the gauge colour.
   const inverseScore = 100 - result.riskScore;
   return (
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      className="flex flex-col gap-4 rounded-lg border border-white/10 bg-black/30 p-4 sm:flex-row sm:items-center"
+      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      className="flex flex-col gap-4 rounded-xl bg-black/20 p-4 ring-1 ring-white/[0.06] sm:flex-row sm:items-center"
     >
       <div className="flex shrink-0 items-center justify-center">
         <ScoreGauge score={inverseScore} size={120} label="Security" />
       </div>
-      <div className="flex-1 space-y-2">
+      <div className="flex-1 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <Pill tone="cyan">
+          <Pill tone="blue">
             <Code2 className="h-3 w-3" />
             {result.language || language}
           </Pill>
-          <Pill tone={result.riskScore >= 65 ? "red" : result.riskScore >= 40 ? "amber" : "emerald"}>
+          <Pill tone={result.riskScore >= 65 ? "red" : result.riskScore >= 40 ? "orange" : "mint"}>
             Risk {result.riskScore}/100 · {posture}
           </Pill>
-          <Pill tone="muted">
+          <Pill tone="default">
             <ShieldAlert className="h-3 w-3" />
             {result.findings.length} findings
           </Pill>
           {appliedFixes > 0 && (
-            <Pill tone="emerald">
+            <Pill tone="mint">
               <CheckCircle2 className="h-3 w-3" />
               {appliedFixes} fixed
             </Pill>
           )}
         </div>
-        <p className="text-sm leading-relaxed text-muted-foreground">{result.summary}</p>
+        <p className="text-sm leading-relaxed text-muted-foreground text-pretty">
+          {result.summary}
+        </p>
       </div>
     </motion.div>
   );
@@ -705,21 +700,25 @@ function FindingRow({
       layout
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.4), ease: [0.16, 1, 0.3, 1] }}
       className={cn(
-        "rounded-lg border bg-white/[0.02] p-3 transition-colors",
+        "rounded-xl p-4 ring-1 transition-colors",
         applied
-          ? "border-emerald-500/30 bg-emerald-500/[0.04]"
-          : "border-white/10 hover:border-white/20",
+          ? "bg-emerald-500/[0.04] ring-emerald-500/20"
+          : "bg-white/[0.025] ring-white/[0.06] hover:ring-white/[0.12]",
       )}
     >
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={finding.severity} />
         <Pill tone={meta.tone}>{meta.label}</Pill>
-        <span className="font-mono text-sm font-medium">{finding.rule}</span>
+        <span className="text-sm font-semibold tracking-tight">{finding.rule}</span>
         <button
-          onClick={() => toast.info(`Jumping to line ${finding.line}`, { description: "Editor highlight (visual only)." })}
-          className="ml-auto flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-cyan-500/40 hover:text-cyan-200"
+          onClick={() =>
+            toast.info(`Jumping to line ${finding.line}`, {
+              description: "Editor highlight (visual only).",
+            })
+          }
+          className="ml-auto inline-flex items-center gap-1 rounded-lg bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-muted-foreground ring-1 ring-white/[0.06] transition-colors hover:text-accent-blue"
           aria-label={`Jump to line ${finding.line}`}
           title="Jump to line"
         >
@@ -728,11 +727,11 @@ function FindingRow({
         </button>
       </div>
 
-      <p className="mt-2 text-sm leading-relaxed text-foreground/90">{finding.message}</p>
+      <p className="mt-2.5 text-sm leading-relaxed text-foreground/90">{finding.message}</p>
 
-      {/* Original snippet */}
+      {/* Original snippet — dark inner block, mono */}
       {finding.snippet && (
-        <pre className="mt-2 overflow-x-auto rounded-md border border-red-500/15 bg-red-950/20 p-2.5 font-mono text-[12px] leading-relaxed text-red-200/90 scrollbar-thin">
+        <pre className="mt-3 overflow-x-auto rounded-lg bg-black/40 p-3 font-mono text-[12px] leading-relaxed text-red-200/80 ring-1 ring-red-500/15 scrollbar-thin">
           <code>{finding.snippet}</code>
         </pre>
       )}
@@ -742,10 +741,9 @@ function FindingRow({
         <ConfidenceMeter value={finding.confidence} />
         <div className="ml-auto flex items-center gap-2">
           {finding.snippet && (
-            <Button
+            <GlassButton
               variant="ghost"
-              size="sm"
-              className="h-7 px-2 text-muted-foreground hover:text-cyan-200"
+              className="h-7 px-2 text-[11px]"
               onClick={() => {
                 navigator.clipboard?.writeText(finding.snippet || "");
                 toast.success("Snippet copied");
@@ -753,23 +751,17 @@ function FindingRow({
               aria-label="Copy snippet"
             >
               <Copy className="h-3.5 w-3.5" />
-            </Button>
+            </GlassButton>
           )}
           {finding.autofix && (
-            <Button
-              variant={applied ? "outline" : "default"}
-              size="sm"
+            <GlassButton
+              variant={applied ? "default" : "primary"}
+              className="h-7 px-2.5 text-[11px]"
               disabled={applied}
               onClick={() => {
                 if (!applied) onApply();
                 else setShowDiff((s) => !s);
               }}
-              className={cn(
-                "h-7 gap-1.5 text-xs",
-                applied
-                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
-                  : "bg-gradient-to-r from-cyan-500/25 to-fuchsia-500/25 text-foreground hover:from-cyan-500/35 hover:to-fuchsia-500/35",
-              )}
             >
               {applied ? (
                 <>
@@ -782,19 +774,19 @@ function FindingRow({
                   Apply auto-fix
                 </>
               )}
-            </Button>
+            </GlassButton>
           )}
         </div>
       </div>
 
-      {/* Diff view */}
+      {/* Diff view — clean tinted lines, NOT neon */}
       <AnimatePresence>
         {showDiff && finding.autofix && (
           <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
             className="overflow-hidden"
           >
             <DiffView before={finding.snippet} after={finding.autofix} />
@@ -807,24 +799,33 @@ function FindingRow({
 
 function ConfidenceMeter({ value }: { value: number }) {
   const tone =
-    value >= 85 ? "accent-red" : value >= 70 ? "accent-amber" : value >= 50 ? "accent-cyan" : "text-muted-foreground";
+    value >= 85
+      ? "text-accent-red"
+      : value >= 70
+      ? "text-accent-orange"
+      : value >= 50
+      ? "text-accent-blue"
+      : "text-muted-foreground";
+  const barColor =
+    value >= 85
+      ? "linear-gradient(90deg, #ff453a, #ff8a82)"
+      : value >= 70
+      ? "linear-gradient(90deg, #ff9f0a, #ffc977)"
+      : value >= 50
+      ? "linear-gradient(90deg, #0a84ff, #6cb6ff)"
+      : "linear-gradient(90deg, rgba(255,255,255,0.4), rgba(255,255,255,0.6))";
   return (
     <div className="flex items-center gap-2" aria-label={`Confidence ${value}%`}>
-      <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Confidence</span>
-      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
+      <span className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+        Confidence
+      </span>
+      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/[0.06]">
         <motion.div
           initial={{ width: 0 }}
           animate={{ width: `${value}%` }}
-          transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+          transition={{ duration: 0.6, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
           className="h-full rounded-full"
-          style={{
-            background:
-              value >= 85
-                ? "linear-gradient(90deg,#ff3860,#ff7a8a)"
-                : value >= 70
-                ? "linear-gradient(90deg,#ffb020,#ffd06a)"
-                : "linear-gradient(90deg,#22e3ff,#8b5cff)",
-          }}
+          style={{ background: barColor }}
         />
       </div>
       <span className={cn("font-mono text-[11px] tabular-nums", tone)}>{value}%</span>
@@ -833,7 +834,7 @@ function ConfidenceMeter({ value }: { value: number }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Diff view — red removed / green added                               */
+/* Diff view — clean green/red tinted lines (NOT neon)                 */
 /* ------------------------------------------------------------------ */
 
 function DiffView({ before, after }: { before?: string; after: string }) {
@@ -841,16 +842,15 @@ function DiffView({ before, after }: { before?: string; after: string }) {
   const afterLines = after.split(/\r?\n/).filter((l) => l.trim().length > 0);
 
   return (
-    <div className="mt-3 overflow-hidden rounded-md border border-emerald-500/25 bg-black/50">
-      <div className="flex items-center justify-between border-b border-white/5 bg-emerald-500/[0.06] px-3 py-1.5">
-        <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider accent-emerald">
+    <div className="mt-3 overflow-hidden rounded-lg bg-black/40 ring-1 ring-emerald-500/20">
+      <div className="flex items-center justify-between border-b border-white/[0.06] bg-emerald-500/[0.06] px-3 py-1.5">
+        <span className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-accent-mint">
           <GitPullRequest className="h-3 w-3" />
           Suggested patch
         </span>
-        <Button
+        <GlassButton
           variant="ghost"
-          size="sm"
-          className="h-6 px-2 text-muted-foreground hover:text-emerald-200"
+          className="h-6 px-2 text-[11px] text-muted-foreground hover:text-accent-mint"
           onClick={() => {
             navigator.clipboard?.writeText(after);
             toast.success("Auto-fix snippet copied");
@@ -858,19 +858,25 @@ function DiffView({ before, after }: { before?: string; after: string }) {
           aria-label="Copy fix"
         >
           <Copy className="h-3 w-3" />
-        </Button>
+        </GlassButton>
       </div>
       <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed scrollbar-thin">
         {beforeLines.map((l, i) => (
-          <div key={`b-${i}`} className="flex gap-2">
-            <span className="select-none accent-red">-</span>
-            <code className="text-red-300/90">{l}</code>
+          <div
+            key={`b-${i}`}
+            className="flex gap-2 rounded-l-sm bg-red-500/[0.05] px-1 text-red-300/90"
+          >
+            <span className="select-none text-red-400/80">−</span>
+            <code>{l}</code>
           </div>
         ))}
         {afterLines.map((l, i) => (
-          <div key={`a-${i}`} className="flex gap-2">
-            <span className="select-none accent-emerald">+</span>
-            <code className="text-emerald-200/95">{l}</code>
+          <div
+            key={`a-${i}`}
+            className="mt-0.5 flex gap-2 rounded-l-sm bg-emerald-500/[0.05] px-1 text-emerald-200/95"
+          >
+            <span className="select-none text-emerald-400/80">+</span>
+            <code>{l}</code>
           </div>
         ))}
       </pre>
@@ -879,48 +885,67 @@ function DiffView({ before, after }: { before?: string; after: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* PR summary card                                                     */
+/* PR summary card — clean glass, not a hacker output                  */
 /* ------------------------------------------------------------------ */
 
-function PRSummaryCard({ result, appliedCount }: { result: CodeReviewResult; appliedCount: number }) {
+function PRSummaryCard({
+  result,
+  appliedCount,
+}: {
+  result: CodeReviewResult;
+  appliedCount: number;
+}) {
   const prNumber = React.useMemo(() => Math.floor(2000 + Math.random() * 800), []);
   const branch = `secops/auto-fix-${prNumber}`;
   const fixes = result.findings.filter((f) => f.autofix).slice(0, appliedCount);
+  const newRisk = Math.max(5, result.riskScore - appliedCount * 18);
 
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.4 }}
-      className="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.04] p-4"
+      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
+      className="rounded-xl bg-emerald-500/[0.04] p-4 ring-1 ring-emerald-500/20"
     >
       <div className="flex items-center gap-2">
-        <GitPullRequest className="h-4 w-4 accent-emerald" />
-        <span className="font-mono text-sm font-semibold text-emerald-200">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/[0.1] text-accent-mint">
+          <GitPullRequest className="h-4 w-4" />
+        </div>
+        <span className="text-sm font-semibold tracking-tight text-emerald-200">
           PR #{prNumber} · secops/auto-fixes
         </span>
-        <Pill tone="emerald" className="ml-auto">Open</Pill>
+        <Pill tone="mint" className="ml-auto">
+          Open
+        </Pill>
       </div>
-      <div className="mt-2 font-mono text-[11px] text-muted-foreground">
-        <span className="accent-emerald">+{appliedCount * 14}</span>
-        <span className="mx-1">·</span>
-        <span className="accent-red">-{appliedCount * 9}</span>
-        <span className="mx-1">·</span>
-        <span>branch: {branch}</span>
+      <div className="mt-2.5 flex items-center gap-3 font-mono text-[11px] text-muted-foreground">
+        <span className="text-accent-mint">+{appliedCount * 14}</span>
+        <span className="text-muted-foreground/40">·</span>
+        <span className="text-accent-red">-{appliedCount * 9}</span>
+        <span className="text-muted-foreground/40">·</span>
+        <span className="truncate">branch: {branch}</span>
       </div>
-      <p className="mt-2 text-sm text-foreground/90">
+      <p className="mt-2.5 text-sm leading-relaxed text-foreground/90">
         {appliedCount} security {appliedCount === 1 ? "fix" : "fixes"} applied to{" "}
-        <code className="font-mono text-[12px] accent-cyan">{result.language || "source"}</code> —
-        risk reduced from <span className="font-mono accent-red">{result.riskScore}</span> to{" "}
-        <span className="font-mono accent-emerald">{Math.max(5, result.riskScore - appliedCount * 18)}</span>.
+        <code className="font-mono text-[12px] text-accent-blue">
+          {result.language || "source"}
+        </code>{" "}
+        — risk reduced from{" "}
+        <span className="font-mono text-accent-red">{result.riskScore}</span> to{" "}
+        <span className="font-mono text-accent-mint">{newRisk}</span>.
       </p>
       {fixes.length > 0 && (
-        <ul className="mt-3 space-y-1">
+        <ul className="mt-3 space-y-1.5">
           {fixes.map((f) => (
-            <li key={f.id} className="flex items-center gap-2 font-mono text-[12px] text-emerald-200/90">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 accent-emerald" />
-              <span className="truncate">{f.rule}</span>
-              <span className="ml-auto text-muted-foreground">L{f.line}</span>
+            <li
+              key={f.id}
+              className="flex items-center gap-2 text-[12px] text-emerald-200/90"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-accent-mint" />
+              <span className="truncate font-medium">{f.rule}</span>
+              <span className="ml-auto font-mono text-[11px] text-muted-foreground">
+                L{f.line}
+              </span>
             </li>
           ))}
         </ul>
@@ -935,35 +960,47 @@ function PRSummaryCard({ result, appliedCount }: { result: CodeReviewResult; app
 
 function RecentScans() {
   return (
-    <GlassCard hover={false} className="p-4">
+    <GlassCard hover={false} className="p-5">
       <div className="mb-3 flex items-center gap-2">
-        <Clock className="h-3.5 w-3.5 accent-cyan" />
-        <h3 className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Recent scans</h3>
+        <Clock className="h-3.5 w-3.5 text-muted-foreground" />
+        <h3 className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+          Recent scans
+        </h3>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {RECENT_SCANS.map((s, i) => {
-          const tone =
-            s.severity === "critical" ? "accent-red" : s.severity === "high" ? "accent-amber" : s.severity === "medium" ? "accent-amber" : "accent-cyan";
+          const accent =
+            s.severity === "critical"
+              ? "text-accent-red"
+              : s.severity === "high"
+              ? "text-accent-orange"
+              : s.severity === "medium"
+              ? "text-accent-orange"
+              : "text-accent-blue";
           return (
             <motion.button
               key={s.file}
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.06 }}
-              onClick={() => toast.info(`Loading ${s.file}…`, { description: "Scan replayed (demo)." })}
-              className="group flex flex-col gap-2 rounded-lg border border-white/10 bg-white/[0.02] p-3 text-left transition-all hover:border-cyan-500/40 hover:bg-white/[0.04]"
+              transition={{ delay: i * 0.06, ease: [0.16, 1, 0.3, 1] }}
+              onClick={() =>
+                toast.info(`Loading ${s.file}…`, { description: "Scan replayed (demo)." })
+              }
+              className="group flex flex-col gap-2 rounded-xl bg-white/[0.025] p-3 text-left ring-1 ring-white/[0.06] transition-all hover:ring-white/[0.12]"
             >
               <div className="flex items-center gap-2">
-                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:accent-cyan" />
+                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:text-accent-blue" />
                 <span className="truncate font-mono text-[12px]">{s.file}</span>
               </div>
               <div className="flex items-end justify-between">
                 <div className="flex items-baseline gap-1">
-                  <span className={cn("font-mono text-xl font-bold tabular-nums", tone)}>{s.risk}</span>
+                  <span className={cn("font-mono text-xl font-bold tabular-nums", accent)}>
+                    {s.risk}
+                  </span>
                   <span className="font-mono text-[10px] text-muted-foreground">/100</span>
                 </div>
                 <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
-                  <AlertTriangle className="h-3 w-3" />
+                  <ShieldAlert className="h-3 w-3" />
                   {s.findings}
                 </div>
               </div>

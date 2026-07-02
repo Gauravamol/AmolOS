@@ -1,0 +1,978 @@
+     1→     1→"use client";
+     2→     2→
+     3→     3→import * as React from "react";
+     4→     4→import { motion, AnimatePresence } from "framer-motion";
+     5→     5→import { toast } from "sonner";
+     6→     6→import {
+     7→     7→  ScanSearch,
+     8→     8→  Terminal,
+     9→     9→  Trash2,
+    10→    10→  Code2,
+    11→    11→  FileCode2,
+    12→    12→  ShieldCheck,
+    13→    13→  ShieldAlert,
+    14→    14→  GitPullRequest,
+    15→    15→  Wand2,
+    16→    16→  Loader2,
+    17→    17→  CheckCircle2,
+    18→    18→  ChevronRight,
+    19→    19→  Cpu,
+    20→    20→  AlertTriangle,
+    21→    21→  Sparkles,
+    22→    22→  Clock,
+    23→    23→  Hash,
+    24→    24→  Copy,
+    25→    25→} from "lucide-react";
+    26→    26→import { cn } from "@/lib/utils";
+    27→    27→import { Textarea } from "@/components/ui/textarea";
+    28→    28→import { Button } from "@/components/ui/button";
+    29→    29→import {
+    30→    30→  Select,
+    31→    31→  SelectContent,
+    32→    32→  SelectItem,
+    33→    33→  SelectTrigger,
+    34→    34→  SelectValue,
+    35→    35→} from "@/components/ui/select";
+    36→    36→import {
+    37→    37→  GlassCard,
+    38→    38→  SectionHeader,
+    39→    39→  SeverityBadge,
+    40→    40→  ScoreGauge,
+    41→    41→  Pill,
+    42→    42→} from "@/components/sentinelos/shared";
+    43→    43→import type {
+    44→    44→  CodeReviewResult,
+    45→    45→  Finding,
+    46→    46→  Severity,
+    47→    47→  VulnerabilityCategory,
+    48→    48→} from "@/lib/sentinelos/types";
+    49→    49→
+    50→    50→const LANGUAGES = ["TypeScript", "JavaScript", "Python", "Go"] as const;
+    51→    51→type Language = (typeof LANGUAGES)[number];
+    52→    52→
+    53→    53→const SAMPLE_SNIPPET: Record<Language, string> = {
+    54→    54→  TypeScript: `// src/app/api/users/route.ts
+    55→    55→import { db } from "@/lib/db";
+    56→    56→import { NextRequest, NextResponse } from "next/server";
+    57→    57→
+    58→    58→const AWS_KEY = "AKIAIOSFODNN7EXAMPLE";
+    59→    59→const STRIPE_KEY = "sk_live_51HqkXyZabcDEFghIJKLmnOPqr";
+    60→    60→
+    61→    61→export async function POST(req: NextRequest) {
+    62→    62→  const { email, q } = await req.json();
+    63→    63→
+    64→    64→  const sql = "SELECT * FROM users WHERE email = '" + email + "'";
+    65→    65→  const users = await db.query(sql);
+    66→    66→
+    67→    67→  const res = await fetch(q); // user-provided URL
+    68→    68→  const data = await res.text();
+    69→    69→
+    70→    70→  return NextResponse.json({ users, html: data });
+    71→    71→}`,
+    72→    72→  JavaScript: `// server.js
+    73→    73→const express = require("express");
+    74→    74→const { exec } = require("child_process");
+    75→    75→const app = express();
+    76→    76→const _ = require("lodash");
+    77→    77→
+    78→    78→const API_KEY = "ghp_aBcDeFgHiJkLmNoPqRsTuVwXyZ1234567890abcd";
+    79→    79→
+    80→    80→app.get("/search", (req, res) => {
+    81→    81→  const q = req.query.q;
+    82→    82→  const sql = "SELECT * FROM products WHERE name LIKE '%" + q + "%'";
+    83→    83→  db.query(sql, (err, rows) => {
+    84→    84→    res.send("<h1>Results</h1><div>" + q + "</div>");
+    85→    85→  });
+    86→    86→});
+    87→    87→
+    88→    88→app.get("/run", (req, res) => {
+    89→    89→  exec("echo " + req.query.cmd, (e, out) => res.send(out));
+    90→    90→});
+    91→    91→
+    92→    92→app.listen(3000);`,
+    93→    93→  Python: `# app.py
+    94→    94→import hashlib
+    95→    95→import os
+    96→    96→import requests
+    97→    97→from flask import Flask, request
+    98→    98→
+    99→    99→app = Flask(__name__)
+   100→   100→AWS_KEY = "AKIAIOSFODNN7EXAMPLE"
+   101→   101→
+   102→   102→@app.route("/login")
+   103→   103→def login():
+   104→   104→    user = request.args.get("user")
+   105→   105→    pw = request.args.get("pw")
+   106→   106→    h = hashlib.md5(pw.encode()).hexdigest()
+   107→   107→    r = requests.get(user)  # SSRF
+   108→   108→    return f"<h1>Welcome {user}</h1>"
+   109→   109→
+   110→   110→@app.route("/exec")
+   111→   111→def run():
+   112→   112→    os.system("echo " + request.args.get("cmd"))
+   113→   113→    return "ok"`,
+   114→   114→  Go: `// main.go
+   115→   115→package main
+   116→   116→
+   117→   117→import (
+   118→   118→  "database/sql"
+   119→   119→  "fmt"
+   120→   120→  "net/http"
+   121→   121→  "os"
+   122→   122→)
+   123→   123→
+   124→   124→var apiKey = "sk_live_51HqkXyZabcDEFghIJKLmnOPqr"
+   125→   125→
+   126→   126→func searchHandler(w http.ResponseWriter, r *http.Request) {
+   127→   127→  q := r.URL.Query().Get("q")
+   128→   128→  query := "SELECT * FROM products WHERE name LIKE '%" + q + "%'"
+   129→   129→  rows, _ := db.Query(query)
+   130→   130→  defer rows.Close()
+   131→   131→  fmt.Fprintf(w, "<h1>%s</h1>", q)
+   132→   132→}`,
+   133→   133→};
+   134→   134→
+   135→   135→const CATEGORY_META: Record<
+   136→   136→  VulnerabilityCategory,
+   137→   137→  { label: string; tone: "cyan" | "magenta" | "emerald" | "amber" | "red" | "muted" }
+   138→   138→> = {
+   139→   139→  sqli: { label: "SQLi", tone: "red" },
+   140→   140→  xss: { label: "XSS", tone: "amber" },
+   141→   141→  ssrf: { label: "SSRF", tone: "magenta" },
+   142→   142→  csrf: { label: "CSRF", tone: "amber" },
+   143→   143→  rce: { label: "RCE", tone: "red" },
+   144→   144→  "secret-leak": { label: "Secret Leak", tone: "red" },
+   145→   145→  "insecure-dep": { label: "Insecure Dep", tone: "amber" },
+   146→   146→  misconfig: { label: "Misconfig", tone: "cyan" },
+   147→   147→  auth: { label: "Auth", tone: "magenta" },
+   148→   148→  crypto: { label: "Crypto", tone: "magenta" },
+   149→   149→};
+   150→   150→
+   151→   151→const SCAN_STEPS = [
+   152→   152→  "Parsing AST…",
+   153→   153→  "Checking for SQL injection (CWE-89)…",
+   154→   154→  "Checking for XSS sinks (CWE-79)…",
+   155→   155→  "Checking for SSRF (CWE-918)…",
+   156→   156→  "Checking for CSRF (CWE-352)…",
+   157→   157→  "Checking for RCE / eval / exec (CWE-94)…",
+   158→   158→  "Scanning for hardcoded secrets (CWE-798)…",
+   159→   159→  "Cross-referencing dependency advisories…",
+   160→   160→  "Scoring risk & generating auto-fixes…",
+   161→   161→];
+   162→   162→
+   163→   163→const RECENT_SCANS: Array<{
+   164→   164→  file: string;
+   165→   165→  risk: number;
+   166→   166→  findings: number;
+   167→   167→  when: string;
+   168→   168→  severity: Severity;
+   169→   169→}> = [
+   170→   170→  { file: "payments-service/route.ts", risk: 78, findings: 4, when: "12m ago", severity: "high" },
+   171→   171→  { file: "auth/login.tsx", risk: 41, findings: 2, when: "1h ago", severity: "medium" },
+   172→   172→  { file: "media/upload.go", risk: 92, findings: 6, when: "3h ago", severity: "critical" },
+   173→   173→  { file: "utils/crypto.ts", risk: 23, findings: 1, when: "yesterday", severity: "low" },
+   174→   174→];
+   175→   175→
+   176→   176→export function AiReviewer() {
+   177→   177→  const [language, setLanguage] = React.useState<Language>("TypeScript");
+   178→   178→  const [code, setCode] = React.useState<string>(SAMPLE_SNIPPET["TypeScript"]);
+   179→   179→  const [loading, setLoading] = React.useState(false);
+   180→   180→  const [result, setResult] = React.useState<CodeReviewResult | null>(null);
+   181→   181→  const [appliedFixes, setAppliedFixes] = React.useState<Set<string>>(new Set());
+   182→   182→  const [scanStep, setScanStep] = React.useState(0);
+   183→   183→  const [prCreated, setPrCreated] = React.useState(false);
+   184→   184→
+   185→   185→  // Drive the animated scan step indicator while loading
+   186→   186→  React.useEffect(() => {
+   187→   187→    if (!loading) {
+   188→   188→      setScanStep(0);
+   189→   189→      return;
+   190→   190→    }
+   191→   191→    setScanStep(0);
+   192→   192→    const id = setInterval(() => {
+   193→   193→      setScanStep((s) => (s + 1) % SCAN_STEPS.length);
+   194→   194→    }, 420);
+   195→   195→    return () => clearInterval(id);
+   196→   196→  }, [loading]);
+   197→   197→
+   198→   198→  const handleLanguageChange = (lang: string) => {
+   199→   199→    const l = (LANGUAGES as readonly string[]).includes(lang) ? (lang as Language) : "TypeScript";
+   200→   200→    setLanguage(l);
+   201→   201→    // Don't auto-clobber — just update language label.
+   202→   202→  };
+   203→   203→
+   204→   204→  const handleLoadSample = () => {
+   205→   205→    setCode(SAMPLE_SNIPPET[language]);
+   206→   206→    setResult(null);
+   207→   207→    setAppliedFixes(new Set());
+   208→   208→    setPrCreated(false);
+   209→   209→    toast.success("Sample vulnerable code loaded", {
+   210→   210→      description: `${language} snippet with SQLi, XSS, RCE & secret leak.`,
+   211→   211→    });
+   212→   212→  };
+   213→   213→
+   214→   214→  const handleClear = () => {
+   215→   215→    setCode("");
+   216→   216→    setResult(null);
+   217→   217→    setAppliedFixes(new Set());
+   218→   218→    setPrCreated(false);
+   219→   219→  };
+   220→   220→
+   221→   221→  const handleAnalyze = async () => {
+   222→   222→    if (!code.trim()) {
+   223→   223→      toast.error("Nothing to analyze", { description: "Paste some code first." });
+   224→   224→      return;
+   225→   225→    }
+   226→   226→    setLoading(true);
+   227→   227→    setResult(null);
+   228→   228→    setAppliedFixes(new Set());
+   229→   229→    setPrCreated(false);
+   230→   230→
+   231→   231→    try {
+   232→   232→      const res = await fetch("/api/security/review", {
+   233→   233→        method: "POST",
+   234→   234→        headers: { "Content-Type": "application/json" },
+   235→   235→        body: JSON.stringify({ code, language }),
+   236→   236→      });
+   237→   237→      if (!res.ok) {
+   238→   238→        let msg = `Request failed (${res.status})`;
+   239→   239→        try {
+   240→   240→          const j = await res.json();
+   241→   241→          if (j?.error) msg = j.error;
+   242→   242→        } catch {
+   243→   243→          /* ignore */
+   244→   244→        }
+   245→   245→        throw new Error(msg);
+   246→   246→      }
+   247→   247→      const data = (await res.json()) as CodeReviewResult;
+   248→   248→      setResult(data);
+   249→   249→      const crit = data.findings.filter((f) => f.severity === "critical").length;
+   250→   250→      toast.success("Analysis complete", {
+   251→   251→        description: `${data.findings.length} findings · risk ${data.riskScore}/100${
+   252→   252→          crit ? ` · ${crit} critical` : ""
+   253→   253→        }`,
+   254→   254→      });
+   255→   255→    } catch (err) {
+   256→   256→      const msg = err instanceof Error ? err.message : "Unknown error";
+   257→   257→      toast.error("AI review failed", { description: msg });
+   258→   258→      setResult(null);
+   259→   259→    } finally {
+   260→   260→      setLoading(false);
+   261→   261→    }
+   262→   262→  };
+   263→   263→
+   264→   264→  const handleApplyFix = (f: Finding) => {
+   265→   265→    setAppliedFixes((prev) => {
+   266→   266→      const next = new Set(prev);
+   267→   267→      next.add(f.id);
+   268→   268→      return next;
+   269→   269→    });
+   270→   270→    setResult((prev) =>
+   271→   271→      prev ? { ...prev, fixesApplied: appliedFixes.size + 1 } : prev,
+   272→   272→    );
+   273→   273→    toast.success(`Auto-fix applied: ${f.rule}`, {
+   274→   274→      description: f.autofix ? "Patch staged in the diff viewer below." : "Marked as resolved.",
+   275→   275→    });
+   276→   276→  };
+   277→   277→
+   278→   278→  const handleGeneratePR = () => {
+   279→   279→    if (appliedFixes.size === 0) return;
+   280→   280→    setPrCreated(true);
+   281→   281→    const files = new Set(
+   282→   282→      Array.from(appliedFixes).map((id) => {
+   283→   283→        const f = result?.findings.find((x) => x.id === id);
+   284→   284→        return f?.rule ?? "patch";
+   285→   285→      }),
+   286→   286→    );
+   287→   287→    toast.success("Pull request created", {
+   288→   288→      description: `PR #${Math.floor(2000 + Math.random() * 800)} opened with ${appliedFixes.size} security fix${appliedFixes.size === 1 ? "" : "es"}.`,
+   289→   289→      icon: <GitPullRequest className="h-4 w-4 accent-emerald" />,
+   290→   290→    });
+   291→   291→    // silence unused var
+   292→   292→    void files;
+   293→   293→  };
+   294→   294→
+   295→   295→  const charCount = code.length;
+   296→   296→  const lineCount = code ? code.split(/\r?\n/).length : 0;
+   297→   297→  const canGeneratePR = appliedFixes.size > 0;
+   298→   298→
+   299→   299→  return (
+   300→   300→    <section className="space-y-6" aria-labelledby="reviewer-heading">
+   301→   301→      <SectionHeader
+   302→   302→        kicker="AI // SECURITY REVIEW"
+   303→   303→        title="AI Security Reviewer"
+   304→   304→        icon={ScanSearch}
+   305→   305→        description="Paste any source file and AmolOS performs an AI-driven security review — detecting SQLi, XSS, SSRF, CSRF, RCE, secret leaks, and insecure deps with explanations, risk scoring, and one-click auto-fix PRs."
+   306→   306→        action={
+   307→   307→          <div className="flex flex-wrap items-center gap-2">
+   308→   308→            <Select value={language} onValueChange={handleLanguageChange}>
+   309→   309→              <SelectTrigger className="h-9 w-[140px] bg-white/[0.03]" aria-label="Select language">
+   310→   310→                <div className="flex items-center gap-2">
+   311→   311→                  <Code2 className="h-3.5 w-3.5 accent-cyan" />
+   312→   312→                  <SelectValue />
+   313→   313→                </div>
+   314→   314→              </SelectTrigger>
+   315→   315→              <SelectContent>
+   316→   316→                {LANGUAGES.map((l) => (
+   317→   317→                  <SelectItem key={l} value={l}>
+   318→   318→                    {l}
+   319→   319→                  </SelectItem>
+   320→   320→                ))}
+   321→   321→              </SelectContent>
+   322→   322→            </Select>
+   323→   323→            <Button
+   324→   324→              variant="outline"
+   325→   325→              size="sm"
+   326→   326→              onClick={handleLoadSample}
+   327→   327→              className="h-9 border-white/10 bg-white/[0.03] hover:border-fuchsia-500/40 hover:text-fuchsia-200"
+   328→   328→            >
+   329→   329→              <Sparkles className="h-3.5 w-3.5" />
+   330→   330→              Sample vulnerable code
+   331→   331→            </Button>
+   332→   332→          </div>
+   333→   333→        }
+   334→   334→      />
+   335→   335→
+   336→   336→      {/* Editor + results */}
+   337→   337→      <div className="grid gap-5 lg:grid-cols-2">
+   338→   338→        {/* LEFT — editor */}
+   339→   339→        <GlassCard hover={false} className="flex flex-col gap-3 p-4">
+   340→   340→          <div className="flex items-center justify-between gap-3">
+   341→   341→            <div className="flex items-center gap-2">
+   342→   342→              <span className="flex h-7 items-center gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 font-mono text-[11px]">
+   343→   343→                <FileCode2 className="h-3.5 w-3.5 accent-cyan" />
+   344→   344→                {language}
+   345→   345→              </span>
+   346→   346→              <span className="font-mono text-[11px] text-muted-foreground">
+   347→   347→                <Hash className="inline h-3 w-3" /> {lineCount}L · {charCount}ch
+   348→   348→              </span>
+   349→   349→            </div>
+   350→   350→            <Button
+   351→   351→              variant="ghost"
+   352→   352→              size="sm"
+   353→   353→              onClick={handleClear}
+   354→   354→              className="h-7 px-2 text-muted-foreground hover:text-red-300"
+   355→   355→              aria-label="Clear code editor"
+   356→   356→            >
+   357→   357→              <Trash2 className="h-3.5 w-3.5" />
+   358→   358→              Clear
+   359→   359→            </Button>
+   360→   360→          </div>
+   361→   361→
+   362→   362→          <Textarea
+   363→   363→            value={code}
+   364→   364→            onChange={(e) => setCode(e.target.value)}
+   365→   365→            spellCheck={false}
+   366→   366→            aria-label="Code to analyze"
+   367→   367→            placeholder="// Paste your code here…"
+   368→   368→            className={cn(
+   369→   369→              "min-h-[420px] flex-1 resize-none rounded-lg border border-white/10 bg-black/40 p-4 font-mono text-[13px] leading-relaxed text-cyan-50/90 shadow-inner",
+   370→   370→              "focus-visible:border-cyan-500/40 focus-visible:ring-cyan-500/20",
+   371→   371→              "selection:bg-fuchsia-500/30",
+   372→   372→            )}
+   373→   373→            style={{ tabSize: 2 }}
+   374→   374→          />
+   375→   375→
+   376→   376→          <div className="cyber-frame">
+   377→   377→            <Button
+   378→   378→              onClick={handleAnalyze}
+   379→   379→              disabled={loading || !code.trim()}
+   380→   380→              className={cn(
+   381→   381→                "h-12 w-full rounded-lg bg-gradient-to-r from-cyan-500/20 via-fuchsia-500/15 to-emerald-500/20 font-semibold text-foreground",
+   382→   382→                "border border-white/10 hover:from-cyan-500/30 hover:via-fuchsia-500/25 hover:to-emerald-500/30",
+   383→   383→                "relative overflow-hidden",
+   384→   384→              )}
+   385→   385→              aria-label="Analyze code with AI"
+   386→   386→            >
+   387→   387→              {loading ? (
+   388→   388→                <>
+   389→   389→                  <Loader2 className="h-4 w-4 animate-spin accent-cyan" />
+   390→   390→                  Analyzing…
+   391→   391→                  <span className="pointer-events-none absolute inset-0 scanline opacity-40" />
+   392→   392→                </>
+   393→   393→              ) : (
+   394→   394→                <>
+   395→   395→                  <Cpu className="h-4 w-4 accent-cyan" />
+   396→   396→                  Analyze with AI
+   397→   397→                  <ChevronRight className="h-4 w-4" />
+   398→   398→                </>
+   399→   399→              )}
+   400→   400→            </Button>
+   401→   401→          </div>
+   402→   402→
+   403→   403→          <p className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+   404→   404→            <ShieldCheck className="h-3 w-3 accent-emerald" />
+   405→   405→            Code is sent only to the AmolOS analysis engine and never stored.
+   406→   406→          </p>
+   407→   407→        </GlassCard>
+   408→   408→
+   409→   409→        {/* RIGHT — results */}
+   410→   410→        <ResultsPanel
+   411→   411→          loading={loading}
+   412→   412→          scanStep={scanStep}
+   413→   413→          result={result}
+   414→   414→          appliedFixes={appliedFixes}
+   415→   415→          onApplyFix={handleApplyFix}
+   416→   416→          onGeneratePR={handleGeneratePR}
+   417→   417→          prCreated={prCreated}
+   418→   418→          language={language}
+   419→   419→          canGeneratePR={canGeneratePR}
+   420→   420→        />
+   421→   421→      </div>
+   422→   422→
+   423→   423→      {/* Recent scans strip */}
+   424→   424→      <RecentScans />
+   425→   425→    </section>
+   426→   426→  );
+   427→   427→}
+   428→   428→
+   429→   429→/* ------------------------------------------------------------------ */
+   430→   430→/* Results panel — empty / loading / result                            */
+   431→   431→/* ------------------------------------------------------------------ */
+   432→   432→
+   433→   433→function ResultsPanel({
+   434→   434→  loading,
+   435→   435→  scanStep,
+   436→   436→  result,
+   437→   437→  appliedFixes,
+   438→   438→  onApplyFix,
+   439→   439→  onGeneratePR,
+   440→   440→  prCreated,
+   441→   441→  language,
+   442→   442→  canGeneratePR,
+   443→   443→}: {
+   444→   444→  loading: boolean;
+   445→   445→  scanStep: number;
+   446→   446→  result: CodeReviewResult | null;
+   447→   447→  appliedFixes: Set<string>;
+   448→   448→  onApplyFix: (f: Finding) => void;
+   449→   449→  onGeneratePR: () => void;
+   450→   450→  prCreated: boolean;
+   451→   451→  language: string;
+   452→   452→  canGeneratePR: boolean;
+   453→   453→}) {
+   454→   454→  return (
+   455→   455→    <GlassCard hover={false} className="flex min-h-[560px] flex-col p-4">
+   456→   456→      <AnimatePresence mode="wait">
+   457→   457→        {loading ? (
+   458→   458→          <LoadingState key="loading" scanStep={scanStep} />
+   459→   459→        ) : !result ? (
+   460→   460→          <EmptyState key="empty" />
+   461→   461→        ) : (
+   462→   462→          <motion.div
+   463→   463→            key="result"
+   464→   464→            initial={{ opacity: 0 }}
+   465→   465→            animate={{ opacity: 1 }}
+   466→   466→            exit={{ opacity: 0 }}
+   467→   467→            transition={{ duration: 0.25 }}
+   468→   468→            className="flex flex-1 flex-col gap-4"
+   469→   469→          >
+   470→   470→            <ResultHeader result={result} language={language} appliedFixes={appliedFixes.size} />
+   471→   471→
+   472→   472→            <div className="flex items-center justify-between">
+   473→   473→              <h3 className="flex items-center gap-2 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+   474→   474→                <ShieldAlert className="h-3.5 w-3.5 accent-magenta" />
+   475→   475→                Findings
+   476→   476→                <span className="accent-cyan">({result.findings.length})</span>
+   477→   477→              </h3>
+   478→   478→              <Button
+   479→   479→                onClick={onGeneratePR}
+   480→   480→                disabled={!canGeneratePR || prCreated}
+   481→   481→                size="sm"
+   482→   482→                className={cn(
+   483→   483→                  "h-8 gap-1.5",
+   484→   484→                  prCreated
+   485→   485→                    ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30 hover:bg-emerald-500/20"
+   486→   486→                    : "bg-gradient-to-r from-cyan-500/20 to-fuchsia-500/20 text-foreground ring-1 ring-white/10 hover:from-cyan-500/30 hover:to-fuchsia-500/30",
+   487→   487→                )}
+   488→   488→              >
+   489→   489→                {prCreated ? (
+   490→   490→                  <>
+   491→   491→                    <CheckCircle2 className="h-3.5 w-3.5" />
+   492→   492→                    PR Open
+   493→   493→                  </>
+   494→   494→                ) : (
+   495→   495→                  <>
+   496→   496→                    <GitPullRequest className="h-3.5 w-3.5" />
+   497→   497→                    Generate Pull Request
+   498→   498→                  </>
+   499→   499→                )}
+   500→   500→              </Button>
+   501→   501→            </div>
+   502→   502→
+   503→   503→            <div className="flex-1 space-y-3 overflow-y-auto scrollbar-thin pr-1">
+   504→   504→              <AnimatePresence>
+   505→   505→                {result.findings.map((f, i) => (
+   506→   506→                  <FindingRow
+   507→   507→                    key={f.id}
+   508→   508→                    finding={f}
+   509→   509→                    index={i}
+   510→   510→                    applied={appliedFixes.has(f.id)}
+   511→   511→                    onApply={() => onApplyFix(f)}
+   512→   512→                  />
+   513→   513→                ))}
+   514→   514→              </AnimatePresence>
+   515→   515→            </div>
+   516→   516→
+   517→   517→            {prCreated && <PRSummaryCard result={result} appliedCount={appliedFixes.size} />}
+   518→   518→          </motion.div>
+   519→   519→        )}
+   520→   520→      </AnimatePresence>
+   521→   521→    </GlassCard>
+   522→   522→  );
+   523→   523→}
+   524→   524→
+   525→   525→function EmptyState() {
+   526→   526→  return (
+   527→   527→    <motion.div
+   528→   528→      initial={{ opacity: 0, y: 8 }}
+   529→   529→      animate={{ opacity: 1, y: 0 }}
+   530→   530→      exit={{ opacity: 0, y: -8 }}
+   531→   531→      transition={{ duration: 0.3 }}
+   532→   532→      className="flex flex-1 flex-col items-center justify-center gap-4 text-center"
+   533→   533→    >
+   534→   534→      <div className="relative">
+   535→   535→        <div className="absolute inset-0 -z-10 rounded-full bg-cyan-500/10 blur-2xl" />
+   536→   536→        <div className="flex h-20 w-20 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.03]">
+   537→   537→          <ScanSearch className="h-9 w-9 accent-cyan" />
+   538→   538→        </div>
+   539→   539→      </div>
+   540→   540→      <div className="space-y-1.5">
+   541→   541→        <p className="font-mono text-sm font-medium">Awaiting analysis</p>
+   542→   542→        <p className="max-w-xs text-xs text-muted-foreground">
+   543→   543→          Paste your code on the left, then run <span className="accent-cyan">Analyze with AI</span> to
+   544→   544→          see vulnerabilities, risk scores, and auto-fixes.
+   545→   545→        </p>
+   546→   546→      </div>
+   547→   547→      <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+   548→   548→        {(["sqli", "xss", "ssrf", "csrf", "rce", "secret-leak"] as VulnerabilityCategory[]).map((c) => (
+   549→   549→          <Pill key={c} tone={CATEGORY_META[c].tone}>
+   550→   550→            {CATEGORY_META[c].label}
+   551→   551→          </Pill>
+   552→   552→        ))}
+   553→   553→      </div>
+   554→   554→    </motion.div>
+   555→   555→  );
+   556→   556→}
+   557→   557→
+   558→   558→function LoadingState({ scanStep }: { scanStep: number }) {
+   559→   559→  return (
+   560→   560→    <motion.div
+   561→   561→      initial={{ opacity: 0 }}
+   562→   562→      animate={{ opacity: 1 }}
+   563→   563→      exit={{ opacity: 0 }}
+   564→   564→      className="flex flex-1 flex-col gap-4"
+   565→   565→    >
+   566→   566→      <div className="flex items-center gap-2 font-mono text-xs accent-cyan">
+   567→   567→        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+   568→   568→        AI engine running
+   569→   569→      </div>
+   570→   570→
+   571→   571→      {/* Terminal log */}
+   572→   572→      <div className="relative overflow-hidden rounded-lg border border-white/10 bg-black/60 p-4">
+   573→   573→        <div className="absolute inset-0 scanline opacity-50" />
+   574→   574→        <div className="relative space-y-1.5 font-mono text-[12px] leading-relaxed">
+   575→   575→          <div className="flex items-center gap-2 text-muted-foreground">
+   576→   576→            <Terminal className="h-3.5 w-3.5 accent-cyan" />
+   577→   577→            <span className="accent-emerald">amolos@review</span>
+   578→   578→            <span>:</span>
+   579→   579→            <span className="accent-cyan">~</span>
+   580→   580→            <span>$</span>
+   581→   581→            <span className="text-foreground">sentinel review --ai</span>
+   582→   582→          </div>
+   583→   583→          <AnimatePresence mode="popLayout">
+   584→   584→            {SCAN_STEPS.slice(0, scanStep + 1).map((step, i) => (
+   585→   585→              <motion.div
+   586→   586→                key={step}
+   587→   587→                initial={{ opacity: 0, x: -8 }}
+   588→   588→                animate={{ opacity: 1, x: 0 }}
+   589→   589→                exit={{ opacity: 0 }}
+   590→   590→                transition={{ duration: 0.2 }}
+   591→   591→                className={cn(
+   592→   592→                  "flex items-center gap-2",
+   593→   593→                  i < scanStep ? "text-emerald-300" : "text-cyan-200",
+   594→   594→                )}
+   595→   595→              >
+   596→   596→                <span className={cn(i < scanStep ? "accent-emerald" : "accent-cyan")}>
+   597→   597→                  {i < scanStep ? "✓" : "›"}
+   598→   598→                </span>
+   599→   599→                <span>{step}</span>
+   600→   600→                {i === scanStep && <span className="cursor-blink" />}
+   601→   601→              </motion.div>
+   602→   602→            ))}
+   603→   603→          </AnimatePresence>
+   604→   604→        </div>
+   605→   605→      </div>
+   606→   606→
+   607→   607→      {/* Skeleton placeholders */}
+   608→   608→      <div className="space-y-3">
+   609→   609→        {[0, 1, 2].map((i) => (
+   610→   610→          <div
+   611→   611→            key={i}
+   612→   612→            className="relative overflow-hidden rounded-lg border border-white/5 bg-white/[0.02] p-4"
+   613→   613→          >
+   614→   614→            <div className="absolute inset-0 scanline opacity-30" />
+   615→   615→            <div className="relative flex items-center gap-3">
+   616→   616→              <div className="h-5 w-16 animate-pulse rounded bg-white/5" />
+   617→   617→              <div className="h-4 w-40 animate-pulse rounded bg-white/5" />
+   618→   618→              <div className="ml-auto h-4 w-12 animate-pulse rounded bg-white/5" />
+   619→   619→            </div>
+   620→   620→            <div className="relative mt-3 h-3 w-3/4 animate-pulse rounded bg-white/5" />
+   621→   621→            <div className="relative mt-2 h-3 w-1/2 animate-pulse rounded bg-white/5" />
+   622→   622→          </div>
+   623→   623→        ))}
+   624→   624→      </div>
+   625→   625→    </motion.div>
+   626→   626→  );
+   627→   627→}
+   628→   628→
+   629→   629→/* ------------------------------------------------------------------ */
+   630→   630→/* Result header — gauge + summary                                     */
+   631→   631→/* ------------------------------------------------------------------ */
+   632→   632→
+   633→   633→function ResultHeader({
+   634→   634→  result,
+   635→   635→  language,
+   636→   636→  appliedFixes,
+   637→   637→}: {
+   638→   638→  result: CodeReviewResult;
+   639→   639→  language: string;
+   640→   640→  appliedFixes: number;
+   641→   641→}) {
+   642→   642→  const posture = result.riskScore >= 80 ? "F" : result.riskScore >= 65 ? "D" : result.riskScore >= 45 ? "C" : result.riskScore >= 25 ? "B" : "A";
+   643→   643→  // Risk gauge — higher score = worse. We invert for the gauge colour.
+   644→   644→  const inverseScore = 100 - result.riskScore;
+   645→   645→  return (
+   646→   646→    <motion.div
+   647→   647→      initial={{ opacity: 0, y: 8 }}
+   648→   648→      animate={{ opacity: 1, y: 0 }}
+   649→   649→      transition={{ duration: 0.4 }}
+   650→   650→      className="flex flex-col gap-4 rounded-lg border border-white/10 bg-black/30 p-4 sm:flex-row sm:items-center"
+   651→   651→    >
+   652→   652→      <div className="flex shrink-0 items-center justify-center">
+   653→   653→        <ScoreGauge score={inverseScore} size={120} label="Security" />
+   654→   654→      </div>
+   655→   655→      <div className="flex-1 space-y-2">
+   656→   656→        <div className="flex flex-wrap items-center gap-2">
+   657→   657→          <Pill tone="cyan">
+   658→   658→            <Code2 className="h-3 w-3" />
+   659→   659→            {result.language || language}
+   660→   660→          </Pill>
+   661→   661→          <Pill tone={result.riskScore >= 65 ? "red" : result.riskScore >= 40 ? "amber" : "emerald"}>
+   662→   662→            Risk {result.riskScore}/100 · {posture}
+   663→   663→          </Pill>
+   664→   664→          <Pill tone="muted">
+   665→   665→            <ShieldAlert className="h-3 w-3" />
+   666→   666→            {result.findings.length} findings
+   667→   667→          </Pill>
+   668→   668→          {appliedFixes > 0 && (
+   669→   669→            <Pill tone="emerald">
+   670→   670→              <CheckCircle2 className="h-3 w-3" />
+   671→   671→              {appliedFixes} fixed
+   672→   672→            </Pill>
+   673→   673→          )}
+   674→   674→        </div>
+   675→   675→        <p className="text-sm leading-relaxed text-muted-foreground">{result.summary}</p>
+   676→   676→      </div>
+   677→   677→    </motion.div>
+   678→   678→  );
+   679→   679→}
+   680→   680→
+   681→   681→/* ------------------------------------------------------------------ */
+   682→   682→/* Finding row                                                         */
+   683→   683→/* ------------------------------------------------------------------ */
+   684→   684→
+   685→   685→function FindingRow({
+   686→   686→  finding,
+   687→   687→  index,
+   688→   688→  applied,
+   689→   689→  onApply,
+   690→   690→}: {
+   691→   691→  finding: Finding;
+   692→   692→  index: number;
+   693→   693→  applied: boolean;
+   694→   694→  onApply: () => void;
+   695→   695→}) {
+   696→   696→  const [showDiff, setShowDiff] = React.useState(false);
+   697→   697→  const meta = CATEGORY_META[finding.category];
+   698→   698→
+   699→   699→  React.useEffect(() => {
+   700→   700→    if (applied && finding.autofix) setShowDiff(true);
+   701→   701→  }, [applied, finding.autofix]);
+   702→   702→
+   703→   703→  return (
+   704→   704→    <motion.div
+   705→   705→      layout
+   706→   706→      initial={{ opacity: 0, y: 12 }}
+   707→   707→      animate={{ opacity: 1, y: 0 }}
+   708→   708→      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
+   709→   709→      className={cn(
+   710→   710→        "rounded-lg border bg-white/[0.02] p-3 transition-colors",
+   711→   711→        applied
+   712→   712→          ? "border-emerald-500/30 bg-emerald-500/[0.04]"
+   713→   713→          : "border-white/10 hover:border-white/20",
+   714→   714→      )}
+   715→   715→    >
+   716→   716→      <div className="flex flex-wrap items-center gap-2">
+   717→   717→        <SeverityBadge severity={finding.severity} />
+   718→   718→        <Pill tone={meta.tone}>{meta.label}</Pill>
+   719→   719→        <span className="font-mono text-sm font-medium">{finding.rule}</span>
+   720→   720→        <button
+   721→   721→          onClick={() => toast.info(`Jumping to line ${finding.line}`, { description: "Editor highlight (visual only)." })}
+   722→   722→          className="ml-auto flex items-center gap-1 rounded-md border border-white/10 bg-black/40 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-cyan-500/40 hover:text-cyan-200"
+   723→   723→          aria-label={`Jump to line ${finding.line}`}
+   724→   724→          title="Jump to line"
+   725→   725→        >
+   726→   726→          <Hash className="h-3 w-3" />
+   727→   727→          L{finding.line}
+   728→   728→        </button>
+   729→   729→      </div>
+   730→   730→
+   731→   731→      <p className="mt-2 text-sm leading-relaxed text-foreground/90">{finding.message}</p>
+   732→   732→
+   733→   733→      {/* Original snippet */}
+   734→   734→      {finding.snippet && (
+   735→   735→        <pre className="mt-2 overflow-x-auto rounded-md border border-red-500/15 bg-red-950/20 p-2.5 font-mono text-[12px] leading-relaxed text-red-200/90 scrollbar-thin">
+   736→   736→          <code>{finding.snippet}</code>
+   737→   737→        </pre>
+   738→   738→      )}
+   739→   739→
+   740→   740→      {/* Confidence + actions */}
+   741→   741→      <div className="mt-3 flex flex-wrap items-center gap-3">
+   742→   742→        <ConfidenceMeter value={finding.confidence} />
+   743→   743→        <div className="ml-auto flex items-center gap-2">
+   744→   744→          {finding.snippet && (
+   745→   745→            <Button
+   746→   746→              variant="ghost"
+   747→   747→              size="sm"
+   748→   748→              className="h-7 px-2 text-muted-foreground hover:text-cyan-200"
+   749→   749→              onClick={() => {
+   750→   750→                navigator.clipboard?.writeText(finding.snippet || "");
+   751→   751→                toast.success("Snippet copied");
+   752→   752→              }}
+   753→   753→              aria-label="Copy snippet"
+   754→   754→            >
+   755→   755→              <Copy className="h-3.5 w-3.5" />
+   756→   756→            </Button>
+   757→   757→          )}
+   758→   758→          {finding.autofix && (
+   759→   759→            <Button
+   760→   760→              variant={applied ? "outline" : "default"}
+   761→   761→              size="sm"
+   762→   762→              disabled={applied}
+   763→   763→              onClick={() => {
+   764→   764→                if (!applied) onApply();
+   765→   765→                else setShowDiff((s) => !s);
+   766→   766→              }}
+   767→   767→              className={cn(
+   768→   768→                "h-7 gap-1.5 text-xs",
+   769→   769→                applied
+   770→   770→                  ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20"
+   771→   771→                  : "bg-gradient-to-r from-cyan-500/25 to-fuchsia-500/25 text-foreground hover:from-cyan-500/35 hover:to-fuchsia-500/35",
+   772→   772→              )}
+   773→   773→            >
+   774→   774→              {applied ? (
+   775→   775→                <>
+   776→   776→                  <CheckCircle2 className="h-3.5 w-3.5" />
+   777→   777→                  Applied
+   778→   778→                </>
+   779→   779→              ) : (
+   780→   780→                <>
+   781→   781→                  <Wand2 className="h-3.5 w-3.5" />
+   782→   782→                  Apply auto-fix
+   783→   783→                </>
+   784→   784→              )}
+   785→   785→            </Button>
+   786→   786→          )}
+   787→   787→        </div>
+   788→   788→      </div>
+   789→   789→
+   790→   790→      {/* Diff view */}
+   791→   791→      <AnimatePresence>
+   792→   792→        {showDiff && finding.autofix && (
+   793→   793→          <motion.div
+   794→   794→            initial={{ opacity: 0, height: 0 }}
+   795→   795→            animate={{ opacity: 1, height: "auto" }}
+   796→   796→            exit={{ opacity: 0, height: 0 }}
+   797→   797→            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+   798→   798→            className="overflow-hidden"
+   799→   799→          >
+   800→   800→            <DiffView before={finding.snippet} after={finding.autofix} />
+   801→   801→          </motion.div>
+   802→   802→        )}
+   803→   803→      </AnimatePresence>
+   804→   804→    </motion.div>
+   805→   805→  );
+   806→   806→}
+   807→   807→
+   808→   808→function ConfidenceMeter({ value }: { value: number }) {
+   809→   809→  const tone =
+   810→   810→    value >= 85 ? "accent-red" : value >= 70 ? "accent-amber" : value >= 50 ? "accent-cyan" : "text-muted-foreground";
+   811→   811→  return (
+   812→   812→    <div className="flex items-center gap-2" aria-label={`Confidence ${value}%`}>
+   813→   813→      <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">Confidence</span>
+   814→   814→      <div className="h-1.5 w-20 overflow-hidden rounded-full bg-white/10">
+   815→   815→        <motion.div
+   816→   816→          initial={{ width: 0 }}
+   817→   817→          animate={{ width: `${value}%` }}
+   818→   818→          transition={{ duration: 0.6, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
+   819→   819→          className="h-full rounded-full"
+   820→   820→          style={{
+   821→   821→            background:
+   822→   822→              value >= 85
+   823→   823→                ? "linear-gradient(90deg,#ff3860,#ff7a8a)"
+   824→   824→                : value >= 70
+   825→   825→                ? "linear-gradient(90deg,#ffb020,#ffd06a)"
+   826→   826→                : "linear-gradient(90deg,#22e3ff,#8b5cff)",
+   827→   827→          }}
+   828→   828→        />
+   829→   829→      </div>
+   830→   830→      <span className={cn("font-mono text-[11px] tabular-nums", tone)}>{value}%</span>
+   831→   831→    </div>
+   832→   832→  );
+   833→   833→}
+   834→   834→
+   835→   835→/* ------------------------------------------------------------------ */
+   836→   836→/* Diff view — red removed / green added                               */
+   837→   837→/* ------------------------------------------------------------------ */
+   838→   838→
+   839→   839→function DiffView({ before, after }: { before?: string; after: string }) {
+   840→   840→  const beforeLines = (before ?? "").split(/\r?\n/).filter((l) => l.trim().length > 0);
+   841→   841→  const afterLines = after.split(/\r?\n/).filter((l) => l.trim().length > 0);
+   842→   842→
+   843→   843→  return (
+   844→   844→    <div className="mt-3 overflow-hidden rounded-md border border-emerald-500/25 bg-black/50">
+   845→   845→      <div className="flex items-center justify-between border-b border-white/5 bg-emerald-500/[0.06] px-3 py-1.5">
+   846→   846→        <span className="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-wider accent-emerald">
+   847→   847→          <GitPullRequest className="h-3 w-3" />
+   848→   848→          Suggested patch
+   849→   849→        </span>
+   850→   850→        <Button
+   851→   851→          variant="ghost"
+   852→   852→          size="sm"
+   853→   853→          className="h-6 px-2 text-muted-foreground hover:text-emerald-200"
+   854→   854→          onClick={() => {
+   855→   855→            navigator.clipboard?.writeText(after);
+   856→   856→            toast.success("Auto-fix snippet copied");
+   857→   857→          }}
+   858→   858→          aria-label="Copy fix"
+   859→   859→        >
+   860→   860→          <Copy className="h-3 w-3" />
+   861→   861→        </Button>
+   862→   862→      </div>
+   863→   863→      <pre className="overflow-x-auto p-3 font-mono text-[12px] leading-relaxed scrollbar-thin">
+   864→   864→        {beforeLines.map((l, i) => (
+   865→   865→          <div key={`b-${i}`} className="flex gap-2">
+   866→   866→            <span className="select-none accent-red">-</span>
+   867→   867→            <code className="text-red-300/90">{l}</code>
+   868→   868→          </div>
+   869→   869→        ))}
+   870→   870→        {afterLines.map((l, i) => (
+   871→   871→          <div key={`a-${i}`} className="flex gap-2">
+   872→   872→            <span className="select-none accent-emerald">+</span>
+   873→   873→            <code className="text-emerald-200/95">{l}</code>
+   874→   874→          </div>
+   875→   875→        ))}
+   876→   876→      </pre>
+   877→   877→    </div>
+   878→   878→  );
+   879→   879→}
+   880→   880→
+   881→   881→/* ------------------------------------------------------------------ */
+   882→   882→/* PR summary card                                                     */
+   883→   883→/* ------------------------------------------------------------------ */
+   884→   884→
+   885→   885→function PRSummaryCard({ result, appliedCount }: { result: CodeReviewResult; appliedCount: number }) {
+   886→   886→  const prNumber = React.useMemo(() => Math.floor(2000 + Math.random() * 800), []);
+   887→   887→  const branch = `secops/auto-fix-${prNumber}`;
+   888→   888→  const fixes = result.findings.filter((f) => f.autofix).slice(0, appliedCount);
+   889→   889→
+   890→   890→  return (
+   891→   891→    <motion.div
+   892→   892→      initial={{ opacity: 0, y: 12 }}
+   893→   893→      animate={{ opacity: 1, y: 0 }}
+   894→   894→      transition={{ duration: 0.4 }}
+   895→   895→      className="rounded-lg border border-emerald-500/30 bg-emerald-500/[0.04] p-4"
+   896→   896→    >
+   897→   897→      <div className="flex items-center gap-2">
+   898→   898→        <GitPullRequest className="h-4 w-4 accent-emerald" />
+   899→   899→        <span className="font-mono text-sm font-semibold text-emerald-200">
+   900→   900→          PR #{prNumber} · secops/auto-fixes
+   901→   901→        </span>
+   902→   902→        <Pill tone="emerald" className="ml-auto">Open</Pill>
+   903→   903→      </div>
+   904→   904→      <div className="mt-2 font-mono text-[11px] text-muted-foreground">
+   905→   905→        <span className="accent-emerald">+{appliedCount * 14}</span>
+   906→   906→        <span className="mx-1">·</span>
+   907→   907→        <span className="accent-red">-{appliedCount * 9}</span>
+   908→   908→        <span className="mx-1">·</span>
+   909→   909→        <span>branch: {branch}</span>
+   910→   910→      </div>
+   911→   911→      <p className="mt-2 text-sm text-foreground/90">
+   912→   912→        {appliedCount} security {appliedCount === 1 ? "fix" : "fixes"} applied to{" "}
+   913→   913→        <code className="font-mono text-[12px] accent-cyan">{result.language || "source"}</code> —
+   914→   914→        risk reduced from <span className="font-mono accent-red">{result.riskScore}</span> to{" "}
+   915→   915→        <span className="font-mono accent-emerald">{Math.max(5, result.riskScore - appliedCount * 18)}</span>.
+   916→   916→      </p>
+   917→   917→      {fixes.length > 0 && (
+   918→   918→        <ul className="mt-3 space-y-1">
+   919→   919→          {fixes.map((f) => (
+   920→   920→            <li key={f.id} className="flex items-center gap-2 font-mono text-[12px] text-emerald-200/90">
+   921→   921→              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 accent-emerald" />
+   922→   922→              <span className="truncate">{f.rule}</span>
+   923→   923→              <span className="ml-auto text-muted-foreground">L{f.line}</span>
+   924→   924→            </li>
+   925→   925→          ))}
+   926→   926→        </ul>
+   927→   927→      )}
+   928→   928→    </motion.div>
+   929→   929→  );
+   930→   930→}
+   931→   931→
+   932→   932→/* ------------------------------------------------------------------ */
+   933→   933→/* Recent scans strip                                                  */
+   934→   934→/* ------------------------------------------------------------------ */
+   935→   935→
+   936→   936→function RecentScans() {
+   937→   937→  return (
+   938→   938→    <GlassCard hover={false} className="p-4">
+   939→   939→      <div className="mb-3 flex items-center gap-2">
+   940→   940→        <Clock className="h-3.5 w-3.5 accent-cyan" />
+   941→   941→        <h3 className="font-mono text-xs uppercase tracking-wider text-muted-foreground">Recent scans</h3>
+   942→   942→      </div>
+   943→   943→      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   944→   944→        {RECENT_SCANS.map((s, i) => {
+   945→   945→          const tone =
+   946→   946→            s.severity === "critical" ? "accent-red" : s.severity === "high" ? "accent-amber" : s.severity === "medium" ? "accent-amber" : "accent-cyan";
+   947→   947→          return (
+   948→   948→            <motion.button
+   949→   949→              key={s.file}
+   950→   950→              initial={{ opacity: 0, y: 8 }}
+   951→   951→              animate={{ opacity: 1, y: 0 }}
+   952→   952→              transition={{ delay: i * 0.06 }}
+   953→   953→              onClick={() => toast.info(`Loading ${s.file}…`, { description: "Scan replayed (demo)." })}
+   954→   954→              className="group flex flex-col gap-2 rounded-lg border border-white/10 bg-white/[0.02] p-3 text-left transition-all hover:border-cyan-500/40 hover:bg-white/[0.04]"
+   955→   955→            >
+   956→   956→              <div className="flex items-center gap-2">
+   957→   957→                <FileCode2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground group-hover:accent-cyan" />
+   958→   958→                <span className="truncate font-mono text-[12px]">{s.file}</span>
+   959→   959→              </div>
+   960→   960→              <div className="flex items-end justify-between">
+   961→   961→                <div className="flex items-baseline gap-1">
+   962→   962→                  <span className={cn("font-mono text-xl font-bold tabular-nums", tone)}>{s.risk}</span>
+   963→   963→                  <span className="font-mono text-[10px] text-muted-foreground">/100</span>
+   964→   964→                </div>
+   965→   965→                <div className="flex items-center gap-1 font-mono text-[10px] text-muted-foreground">
+   966→   966→                  <AlertTriangle className="h-3 w-3" />
+   967→   967→                  {s.findings}
+   968→   968→                </div>
+   969→   969→              </div>
+   970→   970→              <span className="font-mono text-[10px] text-muted-foreground">{s.when}</span>
+   971→   971→            </motion.button>
+   972→   972→          );
+   973→   973→        })}
+   974→   974→      </div>
+   975→   975→    </GlassCard>
+   976→   976→  );
+   977→   977→}
+   978→   978→

@@ -4,21 +4,20 @@ import { useEffect, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { useSentinel } from "@/lib/sentinelos/store";
 import { LogoMark } from "./app-shell";
-import { ShieldCheck } from "lucide-react";
+import { Shield } from "lucide-react";
 
 const LINES = [
-  "Initializing AmolOS kernel v2.4.0 …",
-  "Mounting secure enclave … OK",
-  "Loading security agents [5/5] … Aegis, Forge, Sonar, Veritas, Sentinel",
-  "Establishing edge firewall … 312 PoPs online",
-  "Synchronizing threat intelligence feed … 184,320 sigs",
-  "Verifying CSP / HSTS / CSRF middleware … OK",
-  "Calibrating AI security reviewers … OK",
-  "Arming autonomous response … OK",
-  "AmolOS ready.",
+  "Initializing AmolOS kernel v2.4.0",
+  "Mounting secure enclave",
+  "Loading security agents · 5 of 5",
+  "Establishing edge firewall · 312 PoPs online",
+  "Synchronizing threat intelligence",
+  "Verifying CSP / HSTS / CSRF middleware",
+  "Calibrating AI security reviewers",
+  "Arming autonomous response",
+  "AmolOS ready",
 ];
 
-/** Parent: always mounted; conditionally mounts the overlay so child state resets per boot. */
 export function BootSequence() {
   const booting = useSentinel((s) => s.booting);
   const finishBoot = useSentinel((s) => s.finishBoot);
@@ -33,21 +32,19 @@ function BootOverlay({ onDone }: { onDone: () => void }) {
   const [shown, setShown] = useState(0);
   const [done, setDone] = useState(false);
 
-  // Reveal boot lines progressively.
   useEffect(() => {
     if (shown >= LINES.length) {
-      const t = setTimeout(() => setDone(true), 280);
+      const t = setTimeout(() => setDone(true), 350);
       return () => clearTimeout(t);
     }
-    const delay = shown === 0 ? 120 : 150 + Math.random() * 120;
+    const delay = shown === 0 ? 150 : 180 + Math.random() * 100;
     const t = setTimeout(() => setShown((s) => s + 1), delay);
     return () => clearTimeout(t);
   }, [shown]);
 
-  // Once the final line is shown + brief hold, finish the boot.
   useEffect(() => {
     if (!done) return;
-    const t = setTimeout(onDone, 520);
+    const t = setTimeout(onDone, 500);
     return () => clearTimeout(t);
   }, [done, onDone]);
 
@@ -55,72 +52,85 @@ function BootOverlay({ onDone }: { onDone: () => void }) {
     <motion.div
       initial={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 0.4 }}
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-[#07060f] px-4"
+      transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-[#08080a] px-5"
     >
-      <div className="cyber-grid absolute inset-0 opacity-40" />
-      <div className="relative w-full max-w-lg">
+      <div className="w-full max-w-md">
         <motion.div
-          initial={{ scale: 0.9, opacity: 0 }}
+          initial={{ scale: 0.95, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
-          transition={{ duration: 0.4 }}
-          className="glass-strong rounded-xl p-6 sm:p-8"
+          transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+          className="glass-strong rounded-3xl p-7 sm:p-8"
         >
+          {/* Brand */}
           <div className="flex items-center gap-3">
             <motion.div
-              animate={{ boxShadow: ["0 0 14px rgba(34,227,255,0.45)", "0 0 28px rgba(34,227,255,0.8)", "0 0 14px rgba(34,227,255,0.45)"] }}
-              transition={{ duration: 1.4, repeat: Infinity }}
+              animate={{
+                boxShadow: [
+                  "0 2px 12px rgba(255,255,255,0.1)",
+                  "0 2px 24px rgba(255,255,255,0.25)",
+                  "0 2px 12px rgba(255,255,255,0.1)",
+                ],
+              }}
+              transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
             >
               <LogoMark />
             </motion.div>
             <div>
-              <p className="font-mono text-lg font-bold tracking-tight">
-                Amol<span className="accent-cyan">OS</span>
+              <p className="text-lg font-semibold tracking-tight">
+                Amol<span className="text-accent-blue">OS</span>
               </p>
-              <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+              <p className="text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
                 Booting security console
               </p>
             </div>
           </div>
 
-          <div className="mt-5 h-px w-full bg-gradient-to-r from-transparent via-cyan-500/40 to-transparent" />
+          <div className="glass-divider my-5" />
 
-          <div className="mt-4 space-y-1.5 font-mono text-[11px] leading-relaxed sm:text-xs">
+          {/* Boot lines */}
+          <div className="space-y-2 text-[12px]">
             {LINES.slice(0, shown).map((l, i) => {
               const isLast = i === LINES.length - 1;
               return (
                 <motion.div
                   key={i}
-                  initial={{ opacity: 0, x: -6 }}
+                  initial={{ opacity: 0, x: -4 }}
                   animate={{ opacity: 1, x: 0 }}
-                  className={isLast ? "accent-emerald text-glow-emerald" : "text-muted-foreground"}
+                  transition={{ duration: 0.3 }}
+                  className={isLast ? "text-accent-mint" : "text-muted-foreground"}
                 >
-                  <span className="accent-cyan">{isLast ? "✓ " : "[*] "}</span>
+                  <span className={isLast ? "text-accent-mint" : "text-accent-blue/60"}>
+                    {isLast ? "✓" : "·"}
+                  </span>{" "}
                   {l}
                 </motion.div>
               );
             })}
-            {shown < LINES.length && <span className="cursor-blink" />}
+            {shown < LINES.length && (
+              <span className="inline-block h-3.5 w-1.5 animate-pulse bg-accent-blue/60" />
+            )}
           </div>
 
-          <div className="mt-5 flex items-center gap-2">
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/5">
+          {/* Progress */}
+          <div className="mt-6 flex items-center gap-3">
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
               <motion.div
                 className="h-full rounded-full"
-                style={{ background: "linear-gradient(90deg, #22e3ff, #c026ff)" }}
+                style={{ background: "linear-gradient(90deg, rgba(255,255,255,0.5), rgba(255,255,255,0.9))" }}
                 initial={{ width: "0%" }}
                 animate={{ width: `${(shown / LINES.length) * 100}%` }}
-                transition={{ ease: "easeOut" }}
+                transition={{ ease: [0.16, 1, 0.3, 1] }}
               />
             </div>
-            <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+            <span className="text-[10px] tabular-nums text-muted-foreground">
               {Math.round((shown / LINES.length) * 100)}%
             </span>
           </div>
         </motion.div>
 
-        <p className="mt-4 flex items-center justify-center gap-1.5 font-mono text-[10px] text-muted-foreground">
-          <ShieldCheck className="h-3 w-3 accent-emerald" />
+        <p className="mt-5 flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+          <Shield className="h-3 w-3 text-accent-mint" />
           Your application is now under autonomous protection
         </p>
       </div>

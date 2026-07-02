@@ -1,0 +1,817 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+     4→import { motion, AnimatePresence } from "framer-motion";
+     5→import {
+     6→  Crosshair, Wrench, Package, ShieldCheck, Siren, Send, Bot, Zap,
+     7→  Ban, KeyRound, FileText, AlertTriangle, Activity, Cpu, Clock, Sparkles,
+     8→} from "lucide-react";
+     9→import { toast } from "sonner";
+    10→
+    11→import { cn } from "@/lib/utils";
+    12→import { useSentinel } from "@/lib/sentinelos/store";
+    13→import { AGENTS } from "@/lib/sentinelos/data";
+    14→import type {
+    15→  AgentId, AgentAction, AgentMessage, SecurityAgent,
+    16→} from "@/lib/sentinelos/types";
+    17→import {
+    18→  GlassCard, Pill, SectionHeader, StatusDot,
+    19→} from "@/components/sentinelos/shared";
+    20→import { Button } from "@/components/ui/button";
+    21→import { Input } from "@/components/ui/input";
+    22→import { Switch } from "@/components/ui/switch";
+    23→
+    24→// ---------- icon registry ----------
+    25→const AGENT_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+    26→  Crosshair, Wrench, Package, ShieldCheck, Siren,
+    27→};
+    28→
+    29→const ACTION_ICONS: Record<AgentAction["type"], React.ComponentType<{ className?: string }>> = {
+    30→  "block-ip": Ban,
+    31→  patch: Wrench,
+    32→  quarantine: Package,
+    33→  alert: AlertTriangle,
+    34→  "rotate-secret": KeyRound,
+    35→  "open-ticket": FileText,
+    36→};
+    37→
+    38→const ACTION_TONES: Record<AgentAction["type"], string> = {
+    39→  "block-ip": "border-red-500/40 bg-red-500/10 text-red-300 hover:bg-red-500/20",
+    40→  patch: "border-fuchsia-500/40 bg-fuchsia-500/10 text-fuchsia-300 hover:bg-fuchsia-500/20",
+    41→  quarantine: "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
+    42→  alert: "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
+    43→  "rotate-secret": "border-violet-500/40 bg-violet-500/10 text-violet-300 hover:bg-violet-500/20",
+    44→  "open-ticket": "border-cyan-500/40 bg-cyan-500/10 text-cyan-300 hover:bg-cyan-500/20",
+    45→};
+    46→
+    47→// ---------- per-agent metadata ----------
+    48→const SUGGESTED_PROMPTS: Record<AgentId, string[]> = {
+    49→  "threat-hunter": [
+    50→    "What's the top threat right now?",
+    51→    "Block the latest attacker",
+    52→    "Show the attack chain",
+    53→  ],
+    54→  "patch-generator": [
+    55→    "Draft a patch for CVE-2024-31819",
+    56→    "Which vulns are unpatched?",
+    57→    "Review PR #4821 for safety",
+    58→  ],
+    59→  "dependency-monitor": [
+    60→    "Which deps have open CVEs?",
+    61→    "Upgrade lodash to 4.17.21",
+    62→    "Audit new transitive deps",
+    63→  ],
+    64→  "compliance-auditor": [
+    65→    "Are we SOC2 compliant?",
+    66→    "What evidence is missing?",
+    67→    "Map GDPR Article 32 controls",
+    68→  ],
+    69→  "incident-response": [
+    70→    "Run an incident drill",
+    71→    "Show the last 24h incidents",
+    72→    "Quarantine prod-web-07",
+    73→  ],
+    74→};
+    75→
+    76→const RECENT_ACTIONS: Record<AgentId, { ts: string; text: string }[]> = {
+    77→  "threat-hunter": [
+    78→    { ts: "12:41:08", text: "Correlated 3 anomalous requests → AS14061" },
+    79→    { ts: "12:38:52", text: "Auto-blocked 185.220.101.42 (94% threat score)" },
+    80→    { ts: "12:33:10", text: "Predicted chain: sqli → rce → lateral move" },
+    81→    { ts: "12:27:44", text: "Synced IOC feed (4,210 new entries)" },
+    82→  ],
+    83→  "patch-generator": [
+    84→    { ts: "12:39:21", text: "Drafted patch for CVE-2024-31819" },
+    85→    { ts: "12:31:55", text: "Opened PR #4821 — payments-service" },
+    86→    { ts: "12:18:09", text: "Ran 28 unit tests on hotfix branch" },
+    87→    { ts: "11:57:30", text: "Closed vuln v-4 via auto-fix commit" },
+    88→  ],
+    89→  "dependency-monitor": [
+    90→    { ts: "12:40:11", text: "4 transitive deps pulling lodash@4.17.20" },
+    91→    { ts: "12:35:40", text: "Advisory GHSA-xx9j matched usage in src/utils" },
+    92→    { ts: "12:22:08", text: "Scheduled upgrade PR for axios → 1.7.9" },
+    93→    { ts: "12:04:55", text: "Validated license compatibility (MIT)" },
+    94→  ],
+    95→  "compliance-auditor": [
+    96→    { ts: "12:30:02", text: "SOC2 evidence collection: 312/320" },
+    97→    { ts: "12:14:48", text: "Mapped new control CC7.2 → audit log" },
+    98→    { ts: "11:58:31", text: "Flagged 8 missing GDPR Art. 32 artifacts" },
+    99→    { ts: "11:42:09", text: "Verified HIPAA §164.312(a)(2)(iii)" },
+   100→  ],
+   101→  "incident-response": [
+   102→    { ts: "12:42:55", text: "Isolated host prod-web-07" },
+   103→    { ts: "12:42:18", text: "Rotated compromised IAM key AKIA****XQ7A" },
+   104→    { ts: "12:41:02", text: "Paged on-call: dana@acme.io" },
+   105→    { ts: "12:38:40", text: "Started postmortem draft (auto)" },
+   106→  ],
+   107→};
+   108→
+   109→const AGENT_GREETINGS: Record<AgentId, { content: string; actions?: AgentAction[] }> = {
+   110→  "threat-hunter": {
+   111→    content:
+   112→      "Aegis online. I've correlated 3 IOCs in the last 60 seconds — one looks like a coordinated probe from AS14061 against /api/search. I can walk you through the attack chain or block the source now.",
+   113→    actions: [
+   114→      { label: "Block 185.220.101.42", type: "block-ip", target: "185.220.101.42" },
+   115→      { label: "Show attack chain", type: "alert" },
+   116→    ],
+   117→  },
+   118→  "patch-generator": {
+   119→    content:
+   120→      "Forge here. CVE-2024-31819 is still open in payments-service — I've drafted a parameterized query fix with 6 unit tests. Want me to open the PR or show you the diff first?",
+   121→    actions: [
+   122→      { label: "Apply patch", type: "patch", target: "CVE-2024-31819" },
+   123→      { label: "Show diff", type: "alert" },
+   124→    ],
+   125→  },
+   126→  "dependency-monitor": {
+   127→    content:
+   128→      "Sonar reporting. Four transitive dependencies still pull lodash@4.17.20 (CVE-2021-23337). The call graph confirms 2 paths actually reach `merge` — I can open upgrade PRs to 4.17.21 right now.",
+   129→    actions: [
+   130→      { label: "Upgrade lodash", type: "patch", target: "lodash@4.17.21" },
+   131→    ],
+   132→  },
+   133→  "compliance-auditor": {
+   134→    content:
+   135→      "Veritas online. SOC 2 evidence collection is at 312/320 controls — 8 gaps remain, all in CC7 (monitoring). I can open tickets for each or show you the precise missing artifacts.",
+   136→    actions: [
+   137→      { label: "Open 8 gap tickets", type: "open-ticket" },
+   138→    ],
+   139→  },
+   140→  "incident-response": {
+   141→    content:
+   142→      "Sentinel standing by. Last action: isolated prod-web-07, rotated compromised IAM keys, paged on-call. Containment is holding — no lateral movement detected in the last 4 minutes.",
+   143→    actions: [
+   144→      { label: "Quarantine prod-web-07", type: "quarantine", target: "prod-web-07" },
+   145→      { label: "Rotate IAM keys", type: "rotate-secret", target: "AKIA****XQ7A" },
+   146→    ],
+   147→  },
+   148→};
+   149→
+   150→// ---------- helpers ----------
+   151→let _idCounter = 0;
+   152→function nextId(prefix = "m"): string {
+   153→  _idCounter += 1;
+   154→  return `${prefix}-${Date.now().toString(36)}-${_idCounter}`;
+   155→}
+   156→
+   157→function seedConversation(agent: SecurityAgent): AgentMessage[] {
+   158→  const greeting = AGENT_GREETINGS[agent.id];
+   159→  return [
+   160→    {
+   161→      id: nextId("sys"),
+   162→      role: "system",
+   163→      content: `Secure channel established with ${agent.name} // ${agent.role}. Persona locked. Telemetry live.`,
+   164→      timestamp: Date.now() - 4_000,
+   165→    },
+   166→    {
+   167→      id: nextId("ag"),
+   168→      role: "agent",
+   169→      agentId: agent.id,
+   170→      content: greeting.content,
+   171→      actions: greeting.actions,
+   172→      timestamp: Date.now() - 2_000,
+   173→    },
+   174→  ];
+   175→}
+   176→
+   177→function formatTime(ts: number): string {
+   178→  return new Date(ts).toLocaleTimeString("en-US", {
+   179→    hour12: false,
+   180→    hour: "2-digit",
+   181→    minute: "2-digit",
+   182→    second: "2-digit",
+   183→  });
+   184→}
+   185→
+   186→// ============================================================
+   187→// Main module
+   188→// ============================================================
+   189→export function SecurityAgents() {
+   190→  const { activeAgent, setActiveAgent } = useSentinel();
+   191→  const agent = useMemo(
+   192→    () => AGENTS.find((a) => a.id === activeAgent) ?? AGENTS[0],
+   193→    [activeAgent]
+   194→  );
+   195→
+   196→  // Per-agent conversation history, lazily seeded.
+   197→  const [conversations, setConversations] = useState<Record<AgentId, AgentMessage[]>>(() => {
+   198→    const init = {} as Record<AgentId, AgentMessage[]>;
+   199→    for (const a of AGENTS) init[a.id] = seedConversation(a);
+   200→    return init;
+   201→  });
+   202→
+   203→  const [input, setInput] = useState("");
+   204→  const [sending, setSending] = useState(false);
+   205→  const [autopilot, setAutopilot] = useState<Record<AgentId, boolean>>({
+   206→    "threat-hunter": true,
+   207→    "patch-generator": true,
+   208→    "dependency-monitor": true,
+   209→    "compliance-auditor": false,
+   210→    "incident-response": true,
+   211→  });
+   212→
+   213→  const consoleRef = useRef<HTMLDivElement | null>(null);
+   214→  const scrollRef = useRef<HTMLDivElement | null>(null);
+   215→  const inputRef = useRef<HTMLInputElement | null>(null);
+   216→
+   217→  // Auto-scroll to bottom on new messages or typing.
+   218→  const currentMessages = conversations[agent.id];
+   219→  useEffect(() => {
+   220→    const el = scrollRef.current;
+   221→    if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+   222→  }, [currentMessages, sending, agent.id]);
+   223→
+   224→  const handleSelectAgent = useCallback(
+   225→    (id: AgentId) => {
+   226→      setActiveAgent(id);
+   227→      // Focus the console + input after the layout settles.
+   228→      requestAnimationFrame(() => {
+   229→        consoleRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+   230→        inputRef.current?.focus();
+   231→      });
+   232→    },
+   233→    [setActiveAgent]
+   234→  );
+   235→
+   236→  const appendMessage = useCallback(
+   237→    (agentId: AgentId, msg: AgentMessage) => {
+   238→      setConversations((prev) => ({
+   239→        ...prev,
+   240→        [agentId]: [...prev[agentId], msg],
+   241→      }));
+   242→    },
+   243→    []
+   244→  );
+   245→
+   246→  const handleAction = useCallback(
+   247→    async (action: AgentAction, sourceAgent: SecurityAgent) => {
+   248→      // Dispatch the action to the REAL agent action endpoint.
+   249→      try {
+   250→        const res = await fetch("/api/agents/action", {
+   251→          method: "POST",
+   252→          headers: { "content-type": "application/json" },
+   253→          body: JSON.stringify({
+   254→            agentId: sourceAgent.id,
+   255→            action: action.type,
+   256→            target: action.target,
+   257→          }),
+   258→        });
+   259→        const data = await res.json();
+   260→        if (res.ok && data.ok) {
+   261→          toast.success(`Action executed: ${action.label}`, {
+   262→            description: data.detail || `${sourceAgent.name} completed the action.`,
+   263→          });
+   264→          appendMessage(sourceAgent.id, {
+   265→            id: nextId("sys"),
+   266→            role: "system",
+   267→            content: `✓ Executed → ${action.label}${action.target ? ` (target: ${action.target})` : ""}. ${data.detail || ""}`,
+   268→            timestamp: Date.now(),
+   269→          });
+   270→        } else {
+   271→          toast.error(`Action failed: ${action.label}`, { description: data.error || "Unknown error" });
+   272→          appendMessage(sourceAgent.id, {
+   273→            id: nextId("sys"),
+   274→            role: "system",
+   275→            content: `✗ Failed → ${action.label}: ${data.error || "unknown error"}`,
+   276→            timestamp: Date.now(),
+   277→          });
+   278→        }
+   279→      } catch (e) {
+   280→        toast.error(`Action failed: ${action.label}`, { description: String(e) });
+   281→      }
+   282→    },
+   283→    [appendMessage]
+   284→  );
+   285→
+   286→  const sendMessage = useCallback(
+   287→    async (text: string) => {
+   288→      const trimmed = text.trim();
+   289→      if (!trimmed || sending) return;
+   290→
+   291→      const userMsg: AgentMessage = {
+   292→        id: nextId("u"),
+   293→        role: "user",
+   294→        content: trimmed,
+   295→        timestamp: Date.now(),
+   296→      };
+   297→      const history = conversations[agent.id];
+   298→      appendMessage(agent.id, userMsg);
+   299→      setInput("");
+   300→      setSending(true);
+   301→
+   302→      try {
+   303→        const res = await fetch("/api/agents/chat", {
+   304→          method: "POST",
+   305→          headers: { "Content-Type": "application/json" },
+   306→          body: JSON.stringify({
+   307→            agentId: agent.id,
+   308→            message: trimmed,
+   309→            history,
+   310→          }),
+   311→        });
+   312→        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   313→        const data = (await res.json()) as { content?: string; actions?: AgentAction[] };
+   314→
+   315→        if (!data.content || !data.content.trim()) {
+   316→          throw new Error("Empty reply");
+   317→        }
+   318→
+   319→        appendMessage(agent.id, {
+   320→          id: nextId("ag"),
+   321→          role: "agent",
+   322→          agentId: agent.id,
+   323→          content: data.content,
+   324→          actions: data.actions,
+   325→          timestamp: Date.now(),
+   326→        });
+   327→      } catch (err) {
+   328→        toast.error("Agent channel degraded", {
+   329→          description:
+   330→            err instanceof Error ? `${err.message} — fallback reply injected.` : undefined,
+   331→        });
+   332→        appendMessage(agent.id, {
+   333→          id: nextId("ag"),
+   334→          role: "agent",
+   335→          agentId: agent.id,
+   336→          content:
+   337→            "// channel degraded — operating in cached-persona mode // " +
+   338→            "I'm still here, but my upstream model link is flaky. Re-send your last message and I'll retry with full context.",
+   339→          timestamp: Date.now(),
+   340→        });
+   341→      } finally {
+   342→        setSending(false);
+   343→        inputRef.current?.focus();
+   344→      }
+   345→    },
+   346→    [agent, conversations, sending, appendMessage]
+   347→  );
+   348→
+   349→  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+   350→    if (e.key === "Enter" && !e.shiftKey) {
+   351→      e.preventDefault();
+   352→      void sendMessage(input);
+   353→    }
+   354→  };
+   355→
+   356→  return (
+   357→    <section className="space-y-6">
+   358→      <SectionHeader
+   359→        kicker="AGENTS // AUTONOMOUS DEFENSE"
+   360→        title="AI Security Agents"
+   361→        icon={Bot}
+   362→        description="A 24/7 autonomous security team that hunts threats, ships patches, watches your dependency graph, audits compliance, and contains incidents in seconds — without a human in the loop."
+   363→        action={
+   364→          <Pill tone="emerald">
+   365→            <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" />
+   366→            5 agents online
+   367→          </Pill>
+   368→        }
+   369→      />
+   370→
+   371→      {/* ---------- Agent fleet ---------- */}
+   372→      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+   373→        {AGENTS.map((a, i) => (
+   374→          <AgentCard
+   375→            key={a.id}
+   376→            agent={a}
+   377→            active={a.id === activeAgent}
+   378→            delay={i * 0.04}
+   379→            onClick={() => handleSelectAgent(a.id)}
+   380→          />
+   381→        ))}
+   382→      </div>
+   383→
+   384→      {/* ---------- Agent console ---------- */}
+   385→      <div
+   386→        ref={consoleRef}
+   387→        className="grid scroll-mt-20 gap-4 lg:grid-cols-[340px_1fr]"
+   388→      >
+   389→        {/* LEFT — active agent detail */}
+   390→        <AgentDetailPanel
+   391→          agent={agent}
+   392→          autopilot={autopilot[agent.id]}
+   393→          onToggleAutopilot={(v) =>
+   394→            setAutopilot((prev) => ({ ...prev, [agent.id]: v }))
+   395→          }
+   396→        />
+   397→
+   398→        {/* RIGHT — chat console */}
+   399→        <GlassCard className="flex min-h-[560px] flex-col p-0" hover={false}>
+   400→          {/* console header */}
+   401→          <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+   402→            <div className="flex items-center gap-3">
+   403→              <AvatarBubble agent={agent} size="sm" />
+   404→              <div className="leading-tight">
+   405→                <p className="text-sm font-semibold">
+   406→                  {agent.name}{" "}
+   407→                  <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   408→                    {"// "}{agent.role}
+   409→                  </span>
+   410→                </p>
+   411→                <p className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+   412→                  <StatusDot status={agent.status} />
+   413→                  <span className="uppercase tracking-wider">{agent.status}</span>
+   414→                  <span className="text-muted-foreground/40">·</span>
+   415→                  <span>encrypted channel</span>
+   416→                </p>
+   417→              </div>
+   418→            </div>
+   419→            <div className="hidden items-center gap-1.5 font-mono text-[10px] text-muted-foreground sm:flex">
+   420→              <Cpu className="h-3 w-3 accent-cyan" />
+   421→              <span>ctx 128k</span>
+   422→              <span className="text-muted-foreground/40">·</span>
+   423→              <Zap className="h-3 w-3 accent-amber" />
+   424→              <span>autopilot</span>
+   425→            </div>
+   426→          </div>
+   427→
+   428→          {/* messages */}
+   429→          <div
+   430→            ref={scrollRef}
+   431→            role="log"
+   432→            aria-live="polite"
+   433→            aria-label={`Conversation with ${agent.name}`}
+   434→            className="flex-1 space-y-3 overflow-y-auto scrollbar-thin px-4 py-4 max-h-[480px]"
+   435→          >
+   436→            {currentMessages.map((m) => (
+   437→              <MessageRow
+   438→                key={m.id}
+   439→                message={m}
+   440→                agent={agent}
+   441→                onAction={(act) => handleAction(act, agent)}
+   442→              />
+   443→            ))}
+   444→
+   445→            <AnimatePresence>
+   446→              {sending && <TypingIndicator agent={agent} />}
+   447→            </AnimatePresence>
+   448→          </div>
+   449→
+   450→          {/* suggested prompts */}
+   451→          <div className="border-t border-white/5 px-4 pt-3">
+   452→            <div className="flex flex-wrap items-center gap-1.5">
+   453→              <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   454→                Suggested:
+   455→              </span>
+   456→              {SUGGESTED_PROMPTS[agent.id].map((p) => (
+   457→                <button
+   458→                  key={p}
+   459→                  type="button"
+   460→                  disabled={sending}
+   461→                  onClick={() => void sendMessage(p)}
+   462→                  className={cn(
+   463→                    "rounded-full border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-0.5 font-mono text-[11px] text-cyan-200/90 transition-colors",
+   464→                    "hover:border-cyan-400/60 hover:bg-cyan-500/15 hover:text-cyan-100",
+   465→                    "disabled:cursor-not-allowed disabled:opacity-40"
+   466→                  )}
+   467→                >
+   468→                  {p}
+   469→                </button>
+   470→              ))}
+   471→            </div>
+   472→          </div>
+   473→
+   474→          {/* input */}
+   475→          <div className="flex items-center gap-2 p-3">
+   476→            <label htmlFor="agent-chat-input" className="sr-only">
+   477→              Message {agent.name}
+   478→            </label>
+   479→            <Input
+   480→              id="agent-chat-input"
+   481→              ref={inputRef}
+   482→              value={input}
+   483→              onChange={(e) => setInput(e.target.value)}
+   484→              onKeyDown={handleKeyDown}
+   485→              placeholder={`Message ${agent.name}…`}
+   486→              disabled={sending}
+   487→              autoComplete="off"
+   488→              className="border-white/10 bg-white/[0.03] font-mono text-sm placeholder:text-muted-foreground/60"
+   489→            />
+   490→            <Button
+   491→              type="button"
+   492→              size="icon"
+   493→              onClick={() => void sendMessage(input)}
+   494→              disabled={!input.trim() || sending}
+   495→              aria-label="Send message"
+   496→              className="shrink-0 border border-cyan-500/40 bg-gradient-to-br from-cyan-500/80 to-fuchsia-500/80 text-black hover:from-cyan-400 hover:to-fuchsia-400"
+   497→            >
+   498→              <Send className="h-4 w-4" />
+   499→            </Button>
+   500→          </div>
+   501→        </GlassCard>
+   502→      </div>
+   503→    </section>
+   504→  );
+   505→}
+   506→
+   507→// ============================================================
+   508→// Sub-components
+   509→// ============================================================
+   510→function AvatarBubble({
+   511→  agent,
+   512→  size = "md",
+   513→}: {
+   514→  agent: SecurityAgent;
+   515→  size?: "sm" | "md" | "lg";
+   516→}) {
+   517→  const sz =
+   518→    size === "lg" ? "h-16 w-16 text-2xl" : size === "sm" ? "h-9 w-9 text-xs" : "h-12 w-12 text-base";
+   519→  const Icon = AGENT_ICONS[agent.icon] ?? Bot;
+   520→  return (
+   521→    <div
+   522→      className={cn(
+   523→        "relative flex shrink-0 items-center justify-center rounded-full bg-gradient-to-br font-mono font-bold text-black ring-2 ring-white/10",
+   524→        agent.avatar,
+   525→        sz
+   526→      )}
+   527→      style={{ boxShadow: "0 0 14px rgba(34,227,255,0.25)" }}
+   528→      aria-hidden
+   529→    >
+   530→      <span className="absolute inset-0 flex items-center justify-center">
+   531→        <Icon className="h-1/2 w-1/2 text-black/70" />
+   532→      </span>
+   533→    </div>
+   534→  );
+   535→}
+   536→
+   537→function AgentCard({
+   538→  agent,
+   539→  active,
+   540→  delay,
+   541→  onClick,
+   542→}: {
+   543→  agent: SecurityAgent;
+   544→  active: boolean;
+   545→  delay: number;
+   546→  onClick: () => void;
+   547→}) {
+   548→  return (
+   549→    <motion.div
+   550→      initial={{ opacity: 0, y: 12 }}
+   551→      animate={{ opacity: 1, y: 0 }}
+   552→      transition={{ duration: 0.35, delay, ease: [0.22, 1, 0.36, 1] }}
+   553→      className={cn("cyber-frame rounded-xl", active && "ring-1 ring-cyan-400/40")}
+   554→    >
+   555→      <button
+   556→        type="button"
+   557→        onClick={onClick}
+   558→        aria-pressed={active}
+   559→        aria-label={`Select agent ${agent.name}, ${agent.role}`}
+   560→        className={cn(
+   561→          "glass group flex h-full w-full flex-col items-start gap-3 rounded-xl p-4 text-left transition-all",
+   562→          "hover:border-cyan-500/40 hover:shadow-[0_0_0_1px_rgba(34,227,255,0.15),0_18px_40px_-14px_rgba(34,227,255,0.25)]",
+   563→          active && "border-cyan-400/50 bg-cyan-500/[0.06]"
+   564→        )}
+   565→      >
+   566→        <div className="flex w-full items-center justify-between">
+   567→          <AvatarBubble agent={agent} size="sm" />
+   568→          {active && (
+   569→            <span className="flex items-center gap-1 font-mono text-[9px] uppercase tracking-wider accent-cyan">
+   570→              <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current" />
+   571→              active
+   572→            </span>
+   573→          )}
+   574→        </div>
+   575→
+   576→        <div className="space-y-0.5">
+   577→          <p className="text-sm font-semibold leading-tight">{agent.name}</p>
+   578→          <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   579→            {agent.role}
+   580→          </p>
+   581→        </div>
+   582→
+   583→        <div className="flex items-center gap-1.5 font-mono text-[10px]">
+   584→          <StatusDot status={agent.status} />
+   585→          <span className="uppercase tracking-wider text-muted-foreground">{agent.status}</span>
+   586→        </div>
+   587→
+   588→        <p className="line-clamp-2 w-full font-mono text-[11px] leading-snug text-muted-foreground">
+   589→          {agent.lastAction}
+   590→        </p>
+   591→
+   592→        <div className="mt-auto flex w-full items-center justify-between border-t border-white/5 pt-2 font-mono text-[11px]">
+   593→          <span className="flex items-center gap-1 text-muted-foreground">
+   594→            <Activity className="h-3 w-3 accent-cyan" />
+   595→            <span className="tabular-nums">{agent.tasksToday}</span> tasks
+   596→          </span>
+   597→          <span className="flex items-center gap-1 text-muted-foreground">
+   598→            <ShieldCheck className="h-3 w-3 accent-emerald" />
+   599→            <span className="tabular-nums">{agent.threatsMitigated}</span> mitigated
+   600→          </span>
+   601→        </div>
+   602→      </button>
+   603→    </motion.div>
+   604→  );
+   605→}
+   606→
+   607→function AgentDetailPanel({
+   608→  agent,
+   609→  autopilot,
+   610→  onToggleAutopilot,
+   611→}: {
+   612→  agent: SecurityAgent;
+   613→  autopilot: boolean;
+   614→  onToggleAutopilot: (v: boolean) => void;
+   615→}) {
+   616→  const stats = [
+   617→    { label: "Tasks today", value: agent.tasksToday, icon: Activity, accent: "accent-cyan" },
+   618→    { label: "Threats mitigated", value: agent.threatsMitigated, icon: ShieldCheck, accent: "accent-emerald" },
+   619→    { label: "Uptime", value: "99.98%", icon: Clock, accent: "accent-violet" },
+   620→  ];
+   621→
+   622→  return (
+   623→    <GlassCard className="flex flex-col gap-4 p-5" hover={false}>
+   624→      {/* hero */}
+   625→      <div className="flex items-center gap-4">
+   626→        <AvatarBubble agent={agent} size="lg" />
+   627→        <div className="min-w-0 space-y-1">
+   628→          <div className="flex items-center gap-2">
+   629→            <h3 className="truncate text-lg font-semibold">{agent.name}</h3>
+   630→            <StatusDot status={agent.status} />
+   631→          </div>
+   632→          <p className="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+   633→            {agent.role}
+   634→          </p>
+   635→        </div>
+   636→      </div>
+   637→
+   638→      <p className="text-sm leading-relaxed text-muted-foreground">{agent.description}</p>
+   639→
+   640→      {/* stats */}
+   641→      <div className="grid grid-cols-3 gap-2">
+   642→        {stats.map((s) => (
+   643→          <div
+   644→            key={s.label}
+   645→            className="rounded-lg border border-white/5 bg-white/[0.02] p-2.5 text-center"
+   646→          >
+   647→            <s.icon className={cn("mx-auto mb-1 h-3.5 w-3.5", s.accent)} />
+   648→            <p className="font-mono text-sm font-semibold tabular-nums">{s.value}</p>
+   649→            <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">
+   650→              {s.label}
+   651→            </p>
+   652→          </div>
+   653→        ))}
+   654→      </div>
+   655→
+   656→      {/* recent actions */}
+   657→      <div className="space-y-2">
+   658→        <div className="flex items-center justify-between">
+   659→          <p className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+   660→            Recent actions
+   661→          </p>
+   662→          <span className="font-mono text-[10px] accent-emerald">live</span>
+   663→        </div>
+   664→        <ul className="max-h-44 space-y-1.5 overflow-y-auto scrollbar-thin pr-1">
+   665→          {RECENT_ACTIONS[agent.id].map((a, i) => (
+   666→            <li key={i} className="flex items-start gap-2 text-xs">
+   667→              <span className="font-mono text-[10px] text-muted-foreground/70 tabular-nums">
+   668→                {a.ts}
+   669→              </span>
+   670→              <span className="text-muted-foreground">{a.text}</span>
+   671→            </li>
+   672→          ))}
+   673→        </ul>
+   674→      </div>
+   675→
+   676→      {/* autopilot */}
+   677→      <div className="mt-auto flex items-center justify-between rounded-lg border border-white/5 bg-white/[0.02] p-3">
+   678→        <div className="flex items-center gap-2">
+   679→          <Sparkles className={cn("h-4 w-4", autopilot ? "accent-cyan" : "text-muted-foreground")} />
+   680→          <div className="leading-tight">
+   681→            <p className="text-xs font-medium">Autopilot</p>
+   682→            <p className="font-mono text-[10px] text-muted-foreground">
+   683→              {autopilot ? "auto-execute approved actions" : "human approval required"}
+   684→            </p>
+   685→          </div>
+   686→        </div>
+   687→        <Switch
+   688→          checked={autopilot}
+   689→          onCheckedChange={onToggleAutopilot}
+   690→          aria-label={`Toggle autopilot for ${agent.name}`}
+   691→        />
+   692→      </div>
+   693→    </GlassCard>
+   694→  );
+   695→}
+   696→
+   697→function MessageRow({
+   698→  message,
+   699→  agent,
+   700→  onAction,
+   701→}: {
+   702→  message: AgentMessage;
+   703→  agent: SecurityAgent;
+   704→  onAction: (a: AgentAction) => void;
+   705→}) {
+   706→  if (message.role === "system") {
+   707→    return (
+   708→      <div className="flex justify-center">
+   709→        <p className="max-w-[90%] rounded-full border border-white/5 bg-white/[0.02] px-3 py-1 text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground/80">
+   710→          {message.content}
+   711→        </p>
+   712→      </div>
+   713→    );
+   714→  }
+   715→
+   716→  if (message.role === "user") {
+   717→    return (
+   718→      <motion.div
+   719→        initial={{ opacity: 0, y: 6 }}
+   720→        animate={{ opacity: 1, y: 0 }}
+   721→        transition={{ duration: 0.2 }}
+   722→        className="flex justify-end gap-2"
+   723→      >
+   724→        <div className="max-w-[80%] rounded-2xl rounded-br-sm border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-sm text-cyan-50">
+   725→          <p className="whitespace-pre-wrap break-words">{message.content}</p>
+   726→          <p className="mt-1 text-right font-mono text-[9px] uppercase tracking-wider text-cyan-200/60">
+   727→            {formatTime(message.timestamp)}
+   728→          </p>
+   729→        </div>
+   730→        <div
+   731→          className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400 to-fuchsia-500 font-mono text-[10px] font-bold text-black"
+   732→          aria-hidden
+   733→        >
+   734→          DS
+   735→        </div>
+   736→      </motion.div>
+   737→    );
+   738→  }
+   739→
+   740→  // agent
+   741→  return (
+   742→    <motion.div
+   743→      initial={{ opacity: 0, y: 6 }}
+   744→      animate={{ opacity: 1, y: 0 }}
+   745→      transition={{ duration: 0.25 }}
+   746→      className="flex gap-2"
+   747→    >
+   748→      <AvatarBubble agent={agent} size="sm" />
+   749→      <div className="max-w-[82%] space-y-2">
+   750→        <div className="rounded-2xl rounded-bl-sm border border-white/10 bg-gradient-to-br from-white/[0.07] to-white/[0.02] px-3.5 py-2 text-sm">
+   751→          <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
+   752→          <p className="mt-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground/60">
+   753→            {agent.name} · {formatTime(message.timestamp)}
+   754→          </p>
+   755→        </div>
+   756→
+   757→        {message.actions && message.actions.length > 0 && (
+   758→          <div className="flex flex-wrap gap-1.5">
+   759→            {message.actions.map((act, i) => {
+   760→              const Icon = ACTION_ICONS[act.type] ?? Zap;
+   761→              return (
+   762→                <button
+   763→                  key={i}
+   764→                  type="button"
+   765→                  onClick={() => onAction(act)}
+   766→                  className={cn(
+   767→                    "inline-flex items-center gap-1.5 rounded-md border px-2 py-1 font-mono text-[11px] transition-all",
+   768→                    ACTION_TONES[act.type]
+   769→                  )}
+   770→                >
+   771→                  <Icon className="h-3 w-3" />
+   772→                  {act.label}
+   773→                </button>
+   774→              );
+   775→            })}
+   776→          </div>
+   777→        )}
+   778→      </div>
+   779→    </motion.div>
+   780→  );
+   781→}
+   782→
+   783→function TypingIndicator({ agent }: { agent: SecurityAgent }) {
+   784→  return (
+   785→    <motion.div
+   786→      initial={{ opacity: 0, y: 6 }}
+   787→      animate={{ opacity: 1, y: 0 }}
+   788→      exit={{ opacity: 0, y: -4 }}
+   789→      transition={{ duration: 0.2 }}
+   790→      className="flex gap-2"
+   791→    >
+   792→      <AvatarBubble agent={agent} size="sm" />
+   793→      <div className="flex flex-col gap-1">
+   794→        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   795→          {agent.name} is thinking
+   796→          <span className="cursor-blink" />
+   797→        </span>
+   798→        <div className="inline-flex items-center gap-1 rounded-2xl rounded-bl-sm border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+   799→          {[0, 1, 2].map((i) => (
+   800→            <motion.span
+   801→              key={i}
+   802→              className="h-1.5 w-1.5 rounded-full bg-cyan-300"
+   803→              animate={{ opacity: [0.3, 1, 0.3], y: [0, -2, 0] }}
+   804→              transition={{
+   805→                duration: 1,
+   806→                repeat: Infinity,
+   807→                delay: i * 0.15,
+   808→                ease: "easeInOut",
+   809→              }}
+   810→            />
+   811→          ))}
+   812→        </div>
+   813→      </div>
+   814→    </motion.div>
+   815→  );
+   816→}
+   817→

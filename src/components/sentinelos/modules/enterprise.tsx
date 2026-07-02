@@ -12,7 +12,6 @@ import {
 import {
   Bar, BarChart, CartesianGrid, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell,
 } from "recharts";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
@@ -21,7 +20,7 @@ import {
 } from "@/components/ui/table";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
-  DialogFooter, DialogTrigger,
+  DialogFooter,
 } from "@/components/ui/dialog";
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
@@ -30,7 +29,9 @@ import { Label } from "@/components/ui/label";
 import {
   Tooltip as UiTooltip, TooltipContent, TooltipProvider, TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { GlassCard, SectionHeader, Pill, ScoreGauge } from "@/components/sentinelos/shared";
+import {
+  GlassCard, SectionHeader, Pill, ScoreGauge, GlassButton, StatTile,
+} from "@/components/sentinelos/shared";
 import { COMPLIANCE_FRAMEWORKS } from "@/lib/sentinelos/data";
 import type {
   Tenant,
@@ -40,24 +41,44 @@ import type {
 } from "@/lib/sentinelos/types";
 import { cn } from "@/lib/utils";
 
-/* ---------- shared lookups ---------- */
-type Tone = "cyan" | "magenta" | "emerald" | "amber" | "red" | "violet" | "muted";
+/* =====================================================================
+   Liquid Glass — AmolOS Enterprise Control Plane
+   Visual language: Apple VisionOS × Linear. 90% monochrome, sparing accents.
+   All data logic + real mutations preserved from the prior rewrite.
+   ===================================================================== */
 
-const PLAN_TONE: Record<Tenant["plan"], Tone> = {
-  free: "muted", team: "cyan", business: "violet", enterprise: "emerald",
+/* ---------- tone mappings (new Pill palette: default|blue|purple|mint|orange|red) ---------- */
+const PLAN_TONE: Record<Tenant["plan"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+  free: "default",
+  team: "default",
+  business: "blue",
+  enterprise: "mint",
 };
-const ROLE_TONE: Record<TeamMember["role"], Tone> = {
-  owner: "amber", admin: "magenta", analyst: "cyan", developer: "violet", viewer: "muted",
+const ROLE_TONE: Record<TeamMember["role"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+  owner: "orange",
+  admin: "purple",
+  analyst: "blue",
+  developer: "default",
+  viewer: "default",
 };
-const STATUS_TONE: Record<TeamMember["status"], Tone> = {
-  active: "emerald", invited: "amber", suspended: "red",
+const STATUS_TONE: Record<TeamMember["status"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+  active: "mint",
+  invited: "orange",
+  suspended: "red",
 };
-const COMPLIANCE_TONE: Record<ComplianceFramework["status"], Tone> = {
-  compliant: "emerald", warning: "amber", "non-compliant": "red",
+const COMPLIANCE_TONE: Record<ComplianceFramework["status"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+  compliant: "mint",
+  warning: "orange",
+  "non-compliant": "red",
+};
+const RESULT_TONE: Record<AuditLog["result"], "default" | "blue" | "purple" | "mint" | "orange" | "red"> = {
+  success: "mint",
+  denied: "red",
+  error: "orange",
 };
 
 const scoreClass = (s: number) =>
-  s >= 90 ? "accent-emerald" : s >= 80 ? "accent-cyan" : s >= 70 ? "accent-amber" : "accent-red";
+  s >= 90 ? "text-accent-mint" : s >= 80 ? "text-accent-blue" : s >= 70 ? "text-accent-orange" : "text-accent-red";
 
 const initials = (name: string) =>
   (name || "?").split(/\s+/).map((n) => n[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
@@ -98,9 +119,8 @@ const RBAC_MATRIX: Record<TeamMember["role"], Record<string, boolean>> = {
 };
 
 /* ---------- SSO providers (reference data; integration NOT implemented) ----------
- * These are the integrations AmolOS will eventually support. SSO is not yet
- * wired (no NextAuth provider configured server-side), so every Configure/Connect
- * button is honestly DISABLED with a tooltip rather than firing a fake toast.
+ * SSO is not yet wired (no NextAuth provider configured server-side), so every
+ * Configure button is honestly DISABLED with a tooltip rather than firing a fake toast.
  */
 const SSO_PROVIDERS = [
   { id: "saml", name: "SAML 2.0", desc: "Enterprise SSO via identity provider metadata.", icon: KeyRound },
@@ -118,6 +138,8 @@ const ENTERPRISE_TABS = [
   { id: "sso", label: "SSO", icon: KeyRound },
 ] as const;
 
+const EASE = [0.16, 1, 0.3, 1] as const;
+
 /* =====================================================================
    Enterprise — main export
    ===================================================================== */
@@ -125,27 +147,31 @@ export function Enterprise() {
   return (
     <section className="space-y-6">
       <SectionHeader
-        kicker="ENTERPRISE // CONTROL PLANE"
-        title="Enterprise"
+        kicker="Enterprise"
+        title="Enterprise Control Plane"
         description="Multi-tenancy, role-based access, single sign-on, immutable audit logs and compliance — the admin console for running AmolOS across the org."
         icon={Building2}
       />
 
       <Tabs defaultValue="tenants" className="w-full">
-        <TabsList className="h-9 flex-wrap">
+        <TabsList className="glass h-auto flex-wrap gap-1 rounded-2xl p-1.5">
           {ENTERPRISE_TABS.map((t) => (
-            <TabsTrigger key={t.id} value={t.id} className="font-mono text-xs">
-              <t.icon className="h-3.5 w-3.5" />
+            <TabsTrigger
+              key={t.id}
+              value={t.id}
+              className="rounded-xl px-3.5 py-1.5 text-[13px] font-medium data-[state=active]:glass-active data-[state=active]:text-foreground"
+            >
+              <t.icon className="h-[15px] w-[15px]" />
               {t.label}
             </TabsTrigger>
           ))}
         </TabsList>
 
-        <TabsContent value="tenants"><TenantsTab /></TabsContent>
-        <TabsContent value="team"><TeamTab /></TabsContent>
-        <TabsContent value="audit"><AuditTab /></TabsContent>
-        <TabsContent value="compliance"><ComplianceTab /></TabsContent>
-        <TabsContent value="sso"><SsoTab /></TabsContent>
+        <TabsContent value="tenants" className="mt-4"><TenantsTab /></TabsContent>
+        <TabsContent value="team" className="mt-4"><TeamTab /></TabsContent>
+        <TabsContent value="audit" className="mt-4"><AuditTab /></TabsContent>
+        <TabsContent value="compliance" className="mt-4"><ComplianceTab /></TabsContent>
+        <TabsContent value="sso" className="mt-4"><SsoTab /></TabsContent>
       </Tabs>
     </section>
   );
@@ -157,7 +183,7 @@ function TabPanel({ children, delay = 0 }: { children: React.ReactNode; delay?: 
     <motion.div
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.42, delay, ease: EASE }}
     >
       {children}
     </motion.div>
@@ -167,28 +193,26 @@ function TabPanel({ children, delay = 0 }: { children: React.ReactNode; delay?: 
 /* ---------- loading + empty states ---------- */
 function LoadingState({ label = "Loading…" }: { label?: string }) {
   return (
-    <GlassCard hover={false} className="p-0">
-      <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin accent-cyan" />
-        <span className="font-mono text-xs">{label}</span>
-      </div>
-    </GlassCard>
+    <div className="flex items-center justify-center gap-2.5 py-16 text-muted-foreground">
+      <Loader2 className="h-4 w-4 animate-spin text-accent-blue" />
+      <span className="text-sm">{label}</span>
+    </div>
   );
 }
 
 function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <GlassCard hover={false} className="p-0">
-      <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-        <AlertTriangle className="h-6 w-6 accent-red" />
-        <p className="font-mono text-xs text-muted-foreground">{message}</p>
-        {onRetry && (
-          <Button onClick={onRetry} size="sm" variant="outline" className="font-mono text-xs">
-            <Plug className="h-3.5 w-3.5" /> Retry
-          </Button>
-        )}
+    <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+      <div className="rounded-full bg-red-500/[0.08] p-2.5 ring-1 ring-red-500/20">
+        <AlertTriangle className="h-4 w-4 text-accent-red" />
       </div>
-    </GlassCard>
+      <p className="text-sm text-muted-foreground">{message}</p>
+      {onRetry && (
+        <GlassButton variant="default" onClick={onRetry} className="px-3 py-1.5 text-xs">
+          <Plug className="h-3.5 w-3.5" /> Retry
+        </GlassButton>
+      )}
+    </div>
   );
 }
 
@@ -204,18 +228,16 @@ function EmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <GlassCard hover={false} className="p-0">
-      <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
-        <div className="rounded-full bg-white/5 p-3 ring-1 ring-white/10">
-          <Icon className="h-5 w-5 text-muted-foreground" />
-        </div>
-        <div className="space-y-1">
-          <p className="text-sm font-medium">{title}</p>
-          <p className="max-w-sm text-xs text-muted-foreground">{description}</p>
-        </div>
-        {action && <div className="mt-2">{action}</div>}
+    <div className="flex flex-col items-center justify-center gap-3 px-6 py-16 text-center">
+      <div className="rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.08]">
+        <Icon className="h-5 w-5 text-muted-foreground" />
       </div>
-    </GlassCard>
+      <div className="space-y-1.5">
+        <p className="text-sm font-semibold tracking-tight">{title}</p>
+        <p className="max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
+      </div>
+      {action && <div className="mt-1">{action}</div>}
+    </div>
   );
 }
 
@@ -301,108 +323,132 @@ function TenantsTab() {
     }
   };
 
-  const stats = [
-    { l: "Tenants", v: tenants?.length ?? 0, c: "accent-cyan" },
-    { l: "Seats used", v: `${totals.used}/${totals.seats}`, c: "accent-emerald" },
-    { l: "Projects", v: totals.projects, c: "accent-violet" },
-    { l: "Avg score", v: totals.avg || "—", c: totals.avg >= 85 ? "accent-emerald" : totals.avg ? "accent-amber" : "text-muted-foreground" },
-  ];
-
   return (
     <TabPanel>
       <div className="space-y-4">
         {/* quick stats */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {stats.map((s) => (
-            <GlassCard key={s.l} className="p-4" hover={false}>
-              <p className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{s.l}</p>
-              <p className={cn("mt-1 font-mono text-2xl font-bold tabular-nums", s.c)}>{s.v}</p>
-            </GlassCard>
-          ))}
+          <StatTile
+            label="Tenants"
+            value={tenants?.length ?? 0}
+            icon={Building2}
+            accent="blue"
+            sub="Across all plans"
+          />
+          <StatTile
+            label="Seats used"
+            value={`${totals.used}/${totals.seats}`}
+            icon={Users}
+            accent="mint"
+            sub="Pool utilization"
+          />
+          <StatTile
+            label="Projects"
+            value={totals.projects}
+            icon={Server}
+            accent="purple"
+            sub="Isolated workspaces"
+          />
+          <StatTile
+            label="Avg score"
+            value={totals.avg || "—"}
+            icon={ShieldCheck}
+            accent={totals.avg >= 85 ? "mint" : totals.avg ? "orange" : "default"}
+            sub="Across tenants"
+          />
         </div>
 
         <GlassCard hover={false} className="p-0">
-          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Building2 className="h-4 w-4 accent-cyan" />
-              <span className="font-mono text-xs text-muted-foreground">
-                TENANTS · {tenants ? tenants.length : "—"}
-              </span>
+          {/* table header bar */}
+          <div className="flex items-center justify-between gap-3 px-5 py-4">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-semibold tracking-tight">Tenants</h3>
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {tenants ? tenants.length : "—"} provisioned
+              </p>
             </div>
-            <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" }); }}>
-              <DialogTrigger asChild>
-                <Button size="sm" className="font-mono text-xs">
-                  <Plus className="h-3.5 w-3.5" /> New tenant
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="glass-strong">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <Building2 className="h-4 w-4 accent-cyan" /> Provision new tenant
-                  </DialogTitle>
-                  <DialogDescription>
-                    Creates an isolated tenant with its own RBAC scope, API keys and seat pool. This action is recorded in the audit log.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-2">
+            <GlassButton
+              variant="primary"
+              onClick={() => setCreateOpen(true)}
+              className="px-3.5 py-2 text-[13px]"
+            >
+              <Plus className="h-3.5 w-3.5" /> New tenant
+            </GlassButton>
+          </div>
+
+          <Dialog open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) setForm({ name: "", plan: "team", region: "us-east-1", seats: "10" }); }}>
+            <DialogContent className="glass-strong rounded-2xl">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                  <span className="rounded-lg bg-white/[0.06] p-1.5 ring-1 ring-white/[0.08]">
+                    <Building2 className="h-4 w-4 text-accent-blue" />
+                  </span>
+                  Provision new tenant
+                </DialogTitle>
+                <DialogDescription className="text-sm leading-relaxed">
+                  Creates an isolated tenant with its own RBAC scope, API keys and seat pool. This action is recorded in the audit log.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-2">
+                <div className="space-y-2">
+                  <Label htmlFor="tenant-name">Tenant name</Label>
+                  <Input
+                    id="tenant-name"
+                    placeholder="Acme Security"
+                    value={form.name}
+                    onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                    onKeyDown={(e) => e.key === "Enter" && submitCreate()}
+                  />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <div className="space-y-2">
-                    <Label htmlFor="tenant-name">Tenant name</Label>
-                    <Input
-                      id="tenant-name"
-                      placeholder="Acme Security"
-                      value={form.name}
-                      onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                      onKeyDown={(e) => e.key === "Enter" && submitCreate()}
-                    />
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div className="space-y-2">
-                      <Label htmlFor="tenant-plan">Plan</Label>
-                      <Select value={form.plan} onValueChange={(v) => setForm((f) => ({ ...f, plan: v as Tenant["plan"] }))}>
-                        <SelectTrigger id="tenant-plan" className="w-full"><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="free">Free — 1 project, 3 seats</SelectItem>
-                          <SelectItem value="team">Team — 10 projects, 10 seats</SelectItem>
-                          <SelectItem value="business">Business — unlimited, 50 seats</SelectItem>
-                          <SelectItem value="enterprise">Enterprise — custom, SSO+SCIM</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="tenant-seats">Seats</Label>
-                      <Input
-                        id="tenant-seats"
-                        type="number"
-                        min={1}
-                        max={10000}
-                        value={form.seats}
-                        onChange={(e) => setForm((f) => ({ ...f, seats: e.target.value }))}
-                      />
-                    </div>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="tenant-region">Region</Label>
-                    <Select value={form.region} onValueChange={(v) => setForm((f) => ({ ...f, region: v }))}>
-                      <SelectTrigger id="tenant-region" className="w-full"><SelectValue /></SelectTrigger>
+                    <Label htmlFor="tenant-plan">Plan</Label>
+                    <Select value={form.plan} onValueChange={(v) => setForm((f) => ({ ...f, plan: v as Tenant["plan"] }))}>
+                      <SelectTrigger id="tenant-plan" className="w-full"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="us-east-1">us-east-1</SelectItem>
-                        <SelectItem value="us-west-2">us-west-2</SelectItem>
-                        <SelectItem value="eu-central-1">eu-central-1</SelectItem>
-                        <SelectItem value="ap-southeast-1">ap-southeast-1</SelectItem>
+                        <SelectItem value="free">Free — 1 project, 3 seats</SelectItem>
+                        <SelectItem value="team">Team — 10 projects, 10 seats</SelectItem>
+                        <SelectItem value="business">Business — unlimited, 50 seats</SelectItem>
+                        <SelectItem value="enterprise">Enterprise — custom, SSO+SCIM</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="tenant-seats">Seats</Label>
+                    <Input
+                      id="tenant-seats"
+                      type="number"
+                      min={1}
+                      max={10000}
+                      value={form.seats}
+                      onChange={(e) => setForm((f) => ({ ...f, seats: e.target.value }))}
+                    />
+                  </div>
                 </div>
-                <DialogFooter>
-                  <Button variant="ghost" onClick={() => setCreateOpen(false)} disabled={creating}>Cancel</Button>
-                  <Button onClick={submitCreate} disabled={creating}>
-                    {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-                    {creating ? "Provisioning…" : "Provision tenant"}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
-          </div>
+                <div className="space-y-2">
+                  <Label htmlFor="tenant-region">Region</Label>
+                  <Select value={form.region} onValueChange={(v) => setForm((f) => ({ ...f, region: v }))}>
+                    <SelectTrigger id="tenant-region" className="w-full"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="us-east-1">us-east-1</SelectItem>
+                      <SelectItem value="us-west-2">us-west-2</SelectItem>
+                      <SelectItem value="eu-central-1">eu-central-1</SelectItem>
+                      <SelectItem value="ap-southeast-1">ap-southeast-1</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <DialogFooter>
+                <GlassButton variant="ghost" onClick={() => setCreateOpen(false)} disabled={creating} className="px-3.5 py-2 text-[13px]">
+                  Cancel
+                </GlassButton>
+                <GlassButton variant="primary" onClick={submitCreate} disabled={creating} className="px-3.5 py-2 text-[13px]">
+                  {creating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+                  {creating ? "Provisioning…" : "Provision tenant"}
+                </GlassButton>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {tenants === null && !loadError && <LoadingState label="Loading tenants…" />}
           {loadError && tenants !== null && (
@@ -410,13 +456,13 @@ function TenantsTab() {
           )}
           {tenants !== null && !loadError && tenants.length === 0 && (
             <EmptyState
-              icon={Building2}
+              icon={Inbox}
               title="No tenants yet"
               description="Create your first tenant to start isolating projects, members and security policies."
               action={
-                <Button size="sm" className="font-mono text-xs" onClick={() => setCreateOpen(true)}>
+                <GlassButton variant="primary" onClick={() => setCreateOpen(true)} className="px-3.5 py-2 text-[13px]">
                   <Plus className="h-3.5 w-3.5" /> Create your first tenant
-                </Button>
+                </GlassButton>
               }
             />
           )}
@@ -424,13 +470,13 @@ function TenantsTab() {
             <div className="overflow-x-auto scrollbar-thin">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-white/5 hover:bg-transparent">
-                    <TableHead className="pl-4 text-muted-foreground">Tenant</TableHead>
-                    <TableHead className="text-muted-foreground">Plan</TableHead>
-                    <TableHead className="text-muted-foreground">Seats</TableHead>
-                    <TableHead className="text-muted-foreground">Projects</TableHead>
-                    <TableHead className="text-muted-foreground">Score</TableHead>
-                    <TableHead className="pr-4 text-muted-foreground">Region</TableHead>
+                  <TableRow className="border-white/[0.06] hover:bg-transparent">
+                    <TableHead className="pl-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Tenant</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Plan</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Seats</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Projects</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Score</TableHead>
+                    <TableHead className="pr-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Region</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -439,50 +485,59 @@ function TenantsTab() {
                     const used = t.usedSeats ?? 0;
                     const pct = seats > 0 ? Math.min(100, Math.round((used / seats) * 100)) : 0;
                     return (
-                      <TableRow key={t.id} className="border-white/5">
-                        <TableCell className="pl-4">
+                      <TableRow key={t.id} className="border-white/[0.06]">
+                        <TableCell className="pl-5 py-3.5">
                           <div className="flex items-center gap-3">
-                            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gradient-to-br from-cyan-400/20 to-fuchsia-500/20 font-mono text-xs font-bold ring-1 ring-white/10">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-white/[0.05] text-[11px] font-semibold tabular-nums ring-1 ring-white/[0.08]">
                               {initials(t.name)}
                             </div>
                             <div className="min-w-0">
-                              <p className="truncate text-sm font-medium">{t.name}</p>
-                              <p className="font-mono text-[10px] text-muted-foreground">{t.id}</p>
+                              <p className="truncate text-sm font-medium tracking-tight">{t.name}</p>
+                              <p className="truncate text-[11px] tabular-nums text-muted-foreground">{t.id}</p>
                             </div>
                           </div>
                         </TableCell>
                         <TableCell>
-                          <Pill tone={PLAN_TONE[t.plan] ?? "muted"}>{t.plan}</Pill>
+                          <Pill tone={PLAN_TONE[t.plan] ?? "default"}>{t.plan}</Pill>
                         </TableCell>
                         <TableCell>
-                          <div className="flex w-32 flex-col gap-1">
-                            <span className="font-mono text-xs tabular-nums">
-                              <span className="text-foreground">{used}</span>
+                          <div className="flex w-32 flex-col gap-1.5">
+                            <span className="text-xs tabular-nums">
+                              <span className="font-medium">{used}</span>
                               <span className="text-muted-foreground"> / {seats}</span>
                             </span>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-white/5" role="progressbar" aria-label={`Seats ${used} of ${seats}`} aria-valuenow={used} aria-valuemin={0} aria-valuemax={seats}>
-                              <div
+                            <div
+                              className="h-1 overflow-hidden rounded-full bg-white/[0.06]"
+                              role="progressbar"
+                              aria-label={`Seats ${used} of ${seats}`}
+                              aria-valuenow={used}
+                              aria-valuemin={0}
+                              aria-valuemax={seats}
+                            >
+                              <motion.div
                                 className={cn(
                                   "h-full rounded-full",
-                                  pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-amber-400" : "bg-emerald-400"
+                                  pct >= 90 ? "bg-red-400" : pct >= 70 ? "bg-orange-400" : "bg-emerald-400"
                                 )}
-                                style={{ width: `${pct}%` }}
+                                initial={{ width: 0 }}
+                                animate={{ width: `${pct}%` }}
+                                transition={{ duration: 0.8, ease: EASE }}
                               />
                             </div>
                           </div>
                         </TableCell>
-                        <TableCell className="font-mono text-sm tabular-nums">{t.projects ?? 0}</TableCell>
+                        <TableCell className="text-sm tabular-nums">{t.projects ?? 0}</TableCell>
                         <TableCell>
                           {t.score ? (
-                            <span className={cn("font-mono text-sm font-bold tabular-nums", scoreClass(t.score))}>
+                            <span className={cn("text-sm font-semibold tabular-nums", scoreClass(t.score))}>
                               {t.score}
                             </span>
                           ) : (
-                            <span className="font-mono text-xs text-muted-foreground">—</span>
+                            <span className="text-sm text-muted-foreground">—</span>
                           )}
                         </TableCell>
-                        <TableCell className="pr-4">
-                          <span className="font-mono text-xs text-muted-foreground">{t.region || "—"}</span>
+                        <TableCell className="pr-5">
+                          <span className="text-xs tabular-nums text-muted-foreground">{t.region || "—"}</span>
                         </TableCell>
                       </TableRow>
                     );
@@ -514,7 +569,6 @@ type DbUser = {
 };
 
 function mapUserToMember(u: DbUser): TeamMember {
-  // Coerce DB string role/status into the typed union; fall back safely.
   const role = (["owner", "admin", "analyst", "developer", "viewer"] as const).includes(u.role as TeamMember["role"])
     ? (u.role as TeamMember["role"])
     : "viewer";
@@ -600,76 +654,84 @@ function TeamTab() {
     <TabPanel>
       <div className="space-y-4">
         <GlassCard hover={false} className="p-0">
-          <div className="flex items-center justify-between gap-3 border-b border-white/5 px-4 py-3">
-            <div className="flex items-center gap-2">
-              <Users className="h-4 w-4 accent-magenta" />
-              <span className="font-mono text-xs text-muted-foreground">
-                MEMBERS · {members ? members.length : "—"}
-              </span>
+          <div className="flex items-center justify-between gap-3 px-5 py-4">
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-semibold tracking-tight">Team members</h3>
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+                {members ? members.length : "—"} on the roster
+              </p>
             </div>
-            <Dialog open={inviteOpen} onOpenChange={(o) => { setInviteOpen(o); if (!o) { setEmail(""); setName(""); setRole("developer"); } }}>
-              <DialogTrigger asChild>
-                <Button size="sm" className="font-mono text-xs">
-                  <UserPlus className="h-3.5 w-3.5" /> Invite member
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="glass-strong">
-                <DialogHeader>
-                  <DialogTitle className="flex items-center gap-2">
-                    <UserPlus className="h-4 w-4 accent-cyan" /> Invite team member
-                  </DialogTitle>
-                  <DialogDescription>
-                    Creates a member record with status &quot;invited&quot; and the role you pick. The invite is recorded in the audit log.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4 py-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="invite-email">Email address</Label>
-                    <Input
-                      id="invite-email"
-                      type="email"
-                      placeholder="agent.scully@acme.io"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && sendInvite()}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="invite-name">Display name (optional)</Label>
-                    <Input
-                      id="invite-name"
-                      placeholder="Dana Scully"
-                      value={name}
-                      onChange={(e) => setName(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && sendInvite()}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="invite-role">Role</Label>
-                    <Select value={role} onValueChange={(v) => setRole(v as TeamMember["role"])}>
-                      <SelectTrigger id="invite-role" className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="owner">Owner — full control</SelectItem>
-                        <SelectItem value="admin">Admin — manage tenants & members</SelectItem>
-                        <SelectItem value="analyst">Analyst — read & triage threats</SelectItem>
-                        <SelectItem value="developer">Developer — ship & deploy</SelectItem>
-                        <SelectItem value="viewer">Viewer — read only</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <DialogFooter>
-                  <Button variant="ghost" onClick={() => setInviteOpen(false)} disabled={inviting}>Cancel</Button>
-                  <Button onClick={sendInvite} disabled={inviting}>
-                    {inviting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mail className="h-4 w-4" />}
-                    {inviting ? "Inviting…" : "Send invite"}
-                  </Button>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <GlassButton
+              variant="primary"
+              onClick={() => setInviteOpen(true)}
+              className="px-3.5 py-2 text-[13px]"
+            >
+              <UserPlus className="h-3.5 w-3.5" /> Invite member
+            </GlassButton>
           </div>
+
+          <Dialog open={inviteOpen} onOpenChange={(o) => { setInviteOpen(o); if (!o) { setEmail(""); setName(""); setRole("developer"); } }}>
+            <DialogContent className="glass-strong rounded-2xl">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base font-semibold tracking-tight">
+                  <span className="rounded-lg bg-white/[0.06] p-1.5 ring-1 ring-white/[0.08]">
+                    <UserPlus className="h-4 w-4 text-accent-blue" />
+                  </span>
+                  Invite team member
+                </DialogTitle>
+                <DialogDescription className="text-sm leading-relaxed">
+                  Creates a member record with status &quot;invited&quot; and the role you pick. The invite is recorded in the audit log.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4 py-2">
+                <div className="space-y-2">
+                  <Label htmlFor="invite-email">Email address</Label>
+                  <Input
+                    id="invite-email"
+                    type="email"
+                    placeholder="agent.scully@acme.io"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="invite-name">Display name (optional)</Label>
+                  <Input
+                    id="invite-name"
+                    placeholder="Dana Scully"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    onKeyDown={(e) => e.key === "Enter" && sendInvite()}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="invite-role">Role</Label>
+                  <Select value={role} onValueChange={(v) => setRole(v as TeamMember["role"])}>
+                    <SelectTrigger id="invite-role" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="owner">Owner — full control</SelectItem>
+                      <SelectItem value="admin">Admin — manage tenants & members</SelectItem>
+                      <SelectItem value="analyst">Analyst — read & triage threats</SelectItem>
+                      <SelectItem value="developer">Developer — ship & deploy</SelectItem>
+                      <SelectItem value="viewer">Viewer — read only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+              <DialogFooter>
+                <GlassButton variant="ghost" onClick={() => setInviteOpen(false)} disabled={inviting} className="px-3.5 py-2 text-[13px]">
+                  Cancel
+                </GlassButton>
+                <GlassButton variant="primary" onClick={sendInvite} disabled={inviting} className="px-3.5 py-2 text-[13px]">
+                  {inviting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Mail className="h-3.5 w-3.5" />}
+                  {inviting ? "Inviting…" : "Send invite"}
+                </GlassButton>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
           {members === null && !loadError && <LoadingState label="Loading team…" />}
           {loadError && members !== null && (
@@ -677,13 +739,13 @@ function TeamTab() {
           )}
           {members !== null && !loadError && members.length === 0 && (
             <EmptyState
-              icon={Users}
+              icon={Inbox}
               title="No team members yet"
               description="Invite your first teammate. They'll appear here with the role you choose."
               action={
-                <Button size="sm" className="font-mono text-xs" onClick={() => setInviteOpen(true)}>
+                <GlassButton variant="primary" onClick={() => setInviteOpen(true)} className="px-3.5 py-2 text-[13px]">
                   <UserPlus className="h-3.5 w-3.5" /> Invite member
-                </Button>
+                </GlassButton>
               }
             />
           )}
@@ -691,28 +753,28 @@ function TeamTab() {
             <div className="overflow-x-auto scrollbar-thin">
               <Table>
                 <TableHeader>
-                  <TableRow className="border-white/5 hover:bg-transparent">
-                    <TableHead className="pl-4 text-muted-foreground">Member</TableHead>
-                    <TableHead className="text-muted-foreground">Role</TableHead>
-                    <TableHead className="text-muted-foreground">Status</TableHead>
-                    <TableHead className="text-muted-foreground">MFA</TableHead>
-                    <TableHead className="pr-4 text-muted-foreground">Last active</TableHead>
+                  <TableRow className="border-white/[0.06] hover:bg-transparent">
+                    <TableHead className="pl-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Member</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Role</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Status</TableHead>
+                    <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">MFA</TableHead>
+                    <TableHead className="pr-5 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Last active</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {members.map((m) => (
-                    <TableRow key={m.id} className="border-white/5">
-                      <TableCell className="pl-4">
+                    <TableRow key={m.id} className="border-white/[0.06]">
+                      <TableCell className="pl-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-cyan-400/30 to-fuchsia-500/30 font-mono text-[11px] font-bold ring-1 ring-white/10">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-full bg-white/[0.06] text-[11px] font-semibold ring-1 ring-white/[0.08]">
                             {initials(m.name)}
                           </div>
                           <div className="min-w-0">
-                            <p className="flex items-center gap-1.5 text-sm font-medium">
+                            <p className="flex items-center gap-1.5 text-sm font-medium tracking-tight">
                               <span className="truncate">{m.name}</span>
-                              {m.role === "owner" && <Crown className="h-3 w-3 shrink-0 accent-amber" />}
+                              {m.role === "owner" && <Crown className="h-3 w-3 shrink-0 text-accent-orange" />}
                             </p>
-                            <p className="truncate font-mono text-[10px] text-muted-foreground">{m.email}</p>
+                            <p className="truncate text-[11px] text-muted-foreground">{m.email}</p>
                           </div>
                         </div>
                       </TableCell>
@@ -720,33 +782,30 @@ function TeamTab() {
                         <Pill tone={ROLE_TONE[m.role]}>{m.role}</Pill>
                       </TableCell>
                       <TableCell>
-                        <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-xs">
                           <span
                             className={cn(
                               "inline-block h-1.5 w-1.5 rounded-full",
                               m.status === "active" && "bg-emerald-400",
-                              m.status === "invited" && "bg-amber-400",
+                              m.status === "invited" && "bg-orange-400",
                               m.status === "suspended" && "bg-red-400"
                             )}
                           />
-                          <span className={
-                            m.status === "active" ? "accent-emerald" :
-                            m.status === "invited" ? "accent-amber" : "accent-red"
-                          }>{m.status}</span>
+                          <span className="text-muted-foreground">{m.status}</span>
                         </span>
                       </TableCell>
                       <TableCell>
                         {m.mfa ? (
-                          <span className="inline-flex items-center gap-1 font-mono text-xs accent-emerald">
+                          <span className="inline-flex items-center gap-1.5 text-xs text-accent-mint">
                             <Fingerprint className="h-3.5 w-3.5" /> on
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 font-mono text-xs text-muted-foreground">
+                          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                             <X className="h-3.5 w-3.5" /> off
                           </span>
                         )}
                       </TableCell>
-                      <TableCell className="pr-4 font-mono text-xs text-muted-foreground">{m.lastActive}</TableCell>
+                      <TableCell className="pr-5 text-xs tabular-nums text-muted-foreground">{m.lastActive}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>
@@ -758,27 +817,29 @@ function TeamTab() {
         {/* RBAC matrix — reference policy definition (legitimately static) */}
         <GlassCard hover={false} className="p-5">
           <div className="flex items-center gap-2">
-            <UserCog className="h-4 w-4 accent-violet" />
-            <h3 className="text-sm font-semibold tracking-tight">Role-Based Access Control</h3>
-            <Pill tone="muted" className="ml-1">policy</Pill>
+            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+              <UserCog className="h-4 w-4 text-accent-purple" />
+            </span>
+            <h3 className="text-sm font-semibold tracking-tight">Role-based access control</h3>
+            <Pill tone="default" className="ml-1">policy</Pill>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             Permissions granted by role. This is the policy definition enforced by the platform.
           </p>
           <div className="mt-4 overflow-x-auto scrollbar-thin">
             <Table>
               <TableHeader>
-                <TableRow className="border-white/5 hover:bg-transparent">
-                  <TableHead className="text-muted-foreground">Role</TableHead>
+                <TableRow className="border-white/[0.06] hover:bg-transparent">
+                  <TableHead className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">Role</TableHead>
                   {RBAC_PERMISSIONS.map((p) => (
-                    <TableHead key={p} className="text-center font-mono text-[11px] uppercase text-muted-foreground">{p}</TableHead>
+                    <TableHead key={p} className="text-center text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">{p}</TableHead>
                   ))}
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {(Object.keys(RBAC_MATRIX) as TeamMember["role"][]).map((r) => (
-                  <TableRow key={r} className="border-white/5">
-                    <TableCell>
+                  <TableRow key={r} className="border-white/[0.06]">
+                    <TableCell className="py-3">
                       <Pill tone={ROLE_TONE[r]}>{r}</Pill>
                     </TableCell>
                     {RBAC_PERMISSIONS.map((p) => {
@@ -786,9 +847,9 @@ function TeamTab() {
                       return (
                         <TableCell key={p} className="text-center">
                           {allowed ? (
-                            <Check className="mx-auto h-4 w-4 accent-emerald" />
+                            <Check className="mx-auto h-4 w-4 text-foreground/70" strokeWidth={2.5} />
                           ) : (
-                            <X className="mx-auto h-4 w-4 text-muted-foreground/40" />
+                            <X className="mx-auto h-4 w-4 text-muted-foreground/30" strokeWidth={2} />
                           )}
                         </TableCell>
                       );
@@ -859,35 +920,28 @@ function AuditTab() {
     });
   };
 
-  const resultMeta = (r: AuditLog["result"]) =>
-    r === "success"
-      ? { tone: "emerald" as Tone, label: "success" }
-      : r === "denied"
-      ? { tone: "red" as Tone, label: "denied" }
-      : { tone: "amber" as Tone, label: "error" };
-
   return (
     <TabPanel>
       <GlassCard hover={false} className="p-0">
-        <div className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <ScrollText className="h-4 w-4 accent-cyan" />
-            <span className="font-mono text-xs text-muted-foreground">
-              AUDIT · {filtered.length}{logs ? ` / ${logs.length}` : ""}
-            </span>
+        <div className="flex flex-wrap items-center gap-2.5 px-5 py-4">
+          <div className="space-y-0.5">
+            <h3 className="text-sm font-semibold tracking-tight">Audit log</h3>
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+              {filtered.length}{logs ? ` / ${logs.length}` : ""} events
+            </p>
           </div>
-          <div className="relative ml-auto flex-1 sm:max-w-xs">
+          <div className="relative ml-auto w-full sm:w-auto sm:max-w-xs">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={query}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search actor, action, resource…"
-              className="h-8 pl-8 font-mono text-xs"
+              className="h-9 pl-8 text-sm"
               aria-label="Search audit logs"
             />
           </div>
           <Select value={resultFilter} onValueChange={(v) => setResultFilter(v as typeof resultFilter)}>
-            <SelectTrigger size="sm" className="h-8 w-28 font-mono text-xs" aria-label="Filter by result">
+            <SelectTrigger size="sm" className="h-9 w-28 text-xs" aria-label="Filter by result">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -897,9 +951,9 @@ function AuditTab() {
               <SelectItem value="error">error</SelectItem>
             </SelectContent>
           </Select>
-          <Button onClick={exportCsv} size="sm" variant="secondary" className="h-8 font-mono text-xs">
+          <GlassButton variant="default" onClick={exportCsv} className="h-9 px-3 text-xs">
             <Download className="h-3.5 w-3.5" /> Export CSV
-          </Button>
+          </GlassButton>
         </div>
 
         <div className="max-h-[520px] overflow-y-auto scrollbar-thin">
@@ -909,43 +963,45 @@ function AuditTab() {
           )}
           {logs !== null && !loadError && filtered.length === 0 && (
             <EmptyState
-              icon={ScrollText}
+              icon={Inbox}
               title="No audit events yet"
               description="Security actions — tenant creation, member invites, blocked requests, agent actions — will be recorded here as they happen."
             />
           )}
           {logs !== null && filtered.length > 0 && (
-            <ul className="divide-y divide-white/5">
+            <ul className="divide-y divide-white/[0.05]">
               {filtered.map((l) => {
-                const meta = resultMeta(l.result);
                 const actorStr = String(l.actor ?? "system");
                 const isAgent = /agent|aegis|forge|sonar|veritas|sentinel/i.test(actorStr);
                 const isSystem = actorStr === "system" || actorStr === "unknown";
                 return (
-                  <li key={l.id} className="flex flex-col gap-2 px-4 py-3 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center">
-                    <span className="w-44 shrink-0 font-mono text-[11px] text-muted-foreground">{fmtTime(l.timestamp)}</span>
+                  <li
+                    key={l.id}
+                    className="flex flex-col gap-2 px-5 py-3 transition-colors hover:bg-white/[0.02] sm:flex-row sm:items-center"
+                  >
+                    <span className="w-44 shrink-0 text-[11px] tabular-nums text-muted-foreground">{fmtTime(l.timestamp)}</span>
                     <div className="flex min-w-0 flex-1 items-center gap-2">
                       <span
                         className={cn(
-                          "shrink-0 rounded px-1.5 py-0.5 font-mono text-[10px] ring-1",
+                          "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-medium ring-1",
                           isAgent
-                            ? "bg-fuchsia-500/10 text-fuchsia-300 ring-fuchsia-500/30"
+                            ? "bg-purple-500/[0.08] text-purple-300 ring-purple-500/20"
                             : isSystem
-                            ? "bg-red-500/10 text-red-300 ring-red-500/30"
-                            : "bg-cyan-500/10 text-cyan-300 ring-cyan-500/30"
+                            ? "bg-white/[0.04] text-muted-foreground ring-white/10"
+                            : "bg-white/[0.06] text-foreground ring-white/10"
                         )}
                       >
                         {actorStr}
                       </span>
                       <span className="truncate text-sm">
-                        <span className="text-foreground">{l.action}</span>
+                        <span className="font-medium text-foreground">{l.action}</span>
                         <span className="text-muted-foreground"> → </span>
-                        <span className="font-mono text-xs text-muted-foreground">{l.resource || "—"}</span>
+                        <span className="text-xs tabular-nums text-muted-foreground">{l.resource || "—"}</span>
                       </span>
                     </div>
-                    <span className="w-28 shrink-0 font-mono text-[11px] text-muted-foreground sm:text-right">{l.ip || "—"}</span>
+                    <span className="w-28 shrink-0 text-[11px] tabular-nums text-muted-foreground sm:text-right">{l.ip || "—"}</span>
                     <span className="w-20 shrink-0">
-                      <Pill tone={meta.tone}>{meta.label}</Pill>
+                      <Pill tone={RESULT_TONE[l.result]}>{l.result}</Pill>
                     </span>
                   </li>
                 );
@@ -989,12 +1045,6 @@ function ComplianceTab() {
     void fetchMetrics();
   }, [fetchMetrics]);
 
-  // First-approximation bucket from the real overall compliancePct computed
-  // server-side from enabled SecurityRule rows. Each framework shows the
-  // framework's own control list (from COMPLIANCE_FRAMEWORKS) plus a status
-  // pill derived from the real compliancePct. When the server-side per-rule
-  // evaluator is upgraded to return per-framework breakdowns, this maps
-  // cleanly onto that data — for now we bucket honestly.
   const compliancePct = metrics?.compliancePct;
   const derivedStatus: ComplianceFramework["status"] =
     compliancePct === undefined
@@ -1012,9 +1062,6 @@ function ComplianceTab() {
         name: f.name,
         short: f.short,
         controls: f.controls.length,
-        // Show the framework's real control count vs the overall pass-rate (bucketed).
-        // This is honest: per-framework pass-rate isn't exposed yet, so we use the
-        // overall rate as a defensible first approximation and label it clearly.
         passed: Math.round((f.controls.length * (compliancePct ?? 0)) / 100),
         status: derivedStatus,
         nextAudit: f.nextAudit,
@@ -1028,8 +1075,7 @@ function ComplianceTab() {
     status: c.status,
   }));
 
-  // REAL client-side report: build a structured text/JSON artifact from the
-  // framework's real control list + computed status, then trigger a download.
+  // REAL client-side report: structured JSON artifact downloaded as a Blob.
   const generateReport = (fw: (typeof COMPLIANCE_FRAMEWORKS)[number]) => {
     setGenerating(fw.id);
     try {
@@ -1085,19 +1131,19 @@ function ComplianceTab() {
                 key={c.id}
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: Math.min(i * 0.05, 0.3) }}
+                transition={{ duration: 0.42, delay: Math.min(i * 0.05, 0.3), ease: EASE }}
               >
                 <GlassCard className="flex h-full flex-col items-center p-5 text-center">
                   <ScoreGauge score={pct} size={120} label="controls" />
                   <div className="mt-3 space-y-1">
                     <h3 className="text-sm font-semibold tracking-tight">{c.name}</h3>
-                    <p className="font-mono text-xs text-muted-foreground">
+                    <p className="text-xs tabular-nums text-muted-foreground">
                       {c.passed} / {c.controls} controls · next audit {c.nextAudit}
                     </p>
                   </div>
                   <div className="mt-3 flex items-center gap-2">
                     {loadError ? (
-                      <Pill tone="muted">unevaluated</Pill>
+                      <Pill tone="default">unevaluated</Pill>
                     ) : (
                       <Pill tone={COMPLIANCE_TONE[c.status]}>
                         {c.status === "compliant" && <Check className="h-3 w-3" />}
@@ -1106,11 +1152,10 @@ function ComplianceTab() {
                       </Pill>
                     )}
                   </div>
-                  <Button
+                  <GlassButton
+                    variant="default"
                     onClick={() => generateReport(COMPLIANCE_FRAMEWORKS[i])}
-                    size="sm"
-                    variant="outline"
-                    className="mt-4 w-full font-mono text-xs"
+                    className="mt-4 w-full px-3 py-2 text-xs disabled:opacity-50"
                     disabled={generating === c.id}
                   >
                     {generating === c.id ? (
@@ -1119,7 +1164,7 @@ function ComplianceTab() {
                       <FileCheck className="h-3.5 w-3.5" />
                     )}
                     Generate report
-                  </Button>
+                  </GlassButton>
                 </GlassCard>
               </motion.div>
             );
@@ -1127,46 +1172,51 @@ function ComplianceTab() {
         </div>
 
         <GlassCard hover={false} className="p-5">
-          <div className="flex items-center gap-2">
-            <FileCheck className="h-4 w-4 accent-emerald" />
-            <h3 className="text-sm font-semibold tracking-tight">Control Pass-Rate by Framework</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+              <FileCheck className="h-4 w-4 text-accent-mint" />
+            </span>
+            <h3 className="text-sm font-semibold tracking-tight">Control pass-rate by framework</h3>
             {compliancePct !== undefined && (
-              <Pill tone="muted" className="ml-1">overall {compliancePct}%</Pill>
+              <Pill tone="default" className="ml-1">overall {compliancePct}%</Pill>
             )}
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Status is derived from the overall compliance percentage returned by <span className="font-mono">/api/dashboard/metrics</span>,
-            which is computed server-side from enabled <span className="font-mono">SecurityRule</span> rows.
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+            Status is derived from the overall compliance percentage returned by <span className="tabular-nums">/api/dashboard/metrics</span>,
+            which is computed server-side from enabled <span className="tabular-nums">SecurityRule</span> rows.
           </p>
           <div className="mt-4 h-[280px] w-full">
             {loadError ? (
-              <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-                <AlertTriangle className="mr-2 h-4 w-4 accent-red" />
+              <div className="flex h-full items-center justify-center gap-2 text-sm text-muted-foreground">
+                <AlertTriangle className="h-4 w-4 text-accent-red" />
                 Failed to load metrics: {loadError}
               </div>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={barData} margin={{ top: 8, right: 8, bottom: 0, left: -16 }}>
-                  <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                  <XAxis dataKey="name" tick={{ fill: "rgba(255,255,255,0.6)", fontSize: 11, fontFamily: "var(--font-geist-mono), monospace" }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[0, 100]} tick={{ fill: "rgba(255,255,255,0.6)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <defs>
+                    <linearGradient id="complianceBar" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="rgba(255,255,255,0.42)" />
+                      <stop offset="100%" stopColor="rgba(255,255,255,0.12)" />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid stroke="rgba(255,255,255,0.05)" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: "rgba(255,255,255,0.55)", fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis domain={[0, 100]} tick={{ fill: "rgba(255,255,255,0.55)", fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip
                     cursor={{ fill: "rgba(255,255,255,0.04)" }}
                     contentStyle={{
-                      background: "rgba(12,10,26,0.95)",
+                      background: "rgba(18,18,22,0.92)",
                       border: "1px solid rgba(255,255,255,0.1)",
-                      borderRadius: 8,
+                      borderRadius: 12,
                       fontSize: 12,
-                      fontFamily: "var(--font-geist-mono), monospace",
+                      backdropFilter: "blur(20px)",
                     }}
                     formatter={(v: number) => [`${v}%`, "pass-rate"]}
                   />
-                  <Bar dataKey="rate" radius={[6, 6, 0, 0]} maxBarSize={48}>
+                  <Bar dataKey="rate" fill="url(#complianceBar)" radius={[8, 8, 0, 0]} maxBarSize={56}>
                     {barData.map((d, idx) => (
-                      <Cell
-                        key={idx}
-                        fill={d.status === "compliant" ? "#00ffa3" : d.status === "warning" ? "#ffb020" : "#ff3860"}
-                      />
+                      <Cell key={idx} fill="url(#complianceBar)" />
                     ))}
                   </Bar>
                 </BarChart>
@@ -1181,12 +1231,10 @@ function ComplianceTab() {
 
 /* =====================================================================
    5. SSO — Honest: providers are reference data; integration NOT implemented.
-   Every Configure/Connect button is DISABLED with a tooltip.
+   Every Configure button is DISABLED with a tooltip.
    ===================================================================== */
 function SsoTab() {
-  // Policy switches: HONEST — these don't persist anywhere yet, so they're
-  // local-only and explicitly labeled as a demo preview. They are NOT wired
-  // to fake "saved" toasts.
+  // Policy switches: HONEST — local-only preview, explicitly labeled as demo.
   const [enforceSso, setEnforceSso] = useState(false);
   const [scim, setScim] = useState(false);
   const [sessionHours, setSessionHours] = useState("8");
@@ -1198,41 +1246,47 @@ function SsoTab() {
         {/* Providers — all disabled with honest tooltip */}
         <GlassCard hover={false} className="p-5 lg:col-span-3">
           <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 accent-cyan" />
-            <h3 className="text-sm font-semibold tracking-tight">Identity Providers</h3>
-            <Pill tone="muted" className="ml-1">0 connected</Pill>
+            <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+              <KeyRound className="h-4 w-4 text-accent-blue" />
+            </span>
+            <h3 className="text-sm font-semibold tracking-tight">Identity providers</h3>
+            <Pill tone="default" className="ml-1">0 connected</Pill>
           </div>
-          <p className="mt-1 text-xs text-muted-foreground">
+          <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
             Federate sign-in across your identity providers. SSO integration is part of the Enterprise plan and is not yet enabled on this tenant.
           </p>
-          <ul className="mt-4 space-y-2">
+          <ul className="mt-4 space-y-2.5">
             {SSO_PROVIDERS.map((p) => (
               <li
                 key={p.id}
-                className="flex flex-col gap-3 rounded-lg border border-white/5 bg-white/[0.02] p-3 sm:flex-row sm:items-center"
+                className="flex flex-col gap-3 rounded-2xl bg-white/[0.02] p-3.5 ring-1 ring-white/[0.06] sm:flex-row sm:items-center"
               >
                 <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/5 ring-1 ring-white/10 accent-cyan">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white/[0.05] text-muted-foreground ring-1 ring-white/[0.08]">
                     <p.icon className="h-4 w-4" />
                   </div>
                   <div className="min-w-0">
-                    <p className="text-sm font-medium">{p.name}</p>
+                    <p className="text-sm font-medium tracking-tight">{p.name}</p>
                     <p className="truncate text-xs text-muted-foreground">{p.desc}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 sm:ml-auto">
-                  <Pill tone="muted">not connected</Pill>
+                  <Pill tone="default">not connected</Pill>
                   <TooltipProvider delayDuration={150}>
                     <UiTooltip>
                       <TooltipTrigger asChild>
                         {/* span wrapper so the disabled Button still raises a tooltip */}
                         <span tabIndex={0} aria-label={`${p.name} — SSO integration available on Enterprise plan, contact sales`}>
-                          <Button size="sm" variant="outline" className="h-7 font-mono text-xs" disabled>
+                          <GlassButton
+                            variant="default"
+                            disabled
+                            className="h-8 px-3 text-xs opacity-60"
+                          >
                             <Settings2 className="h-3 w-3" /> Configure
-                          </Button>
+                          </GlassButton>
                         </span>
                       </TooltipTrigger>
-                      <TooltipContent side="top" className="glass-strong max-w-[220px] font-mono text-xs">
+                      <TooltipContent side="top" className="max-w-[240px] text-xs">
                         SSO integration available on Enterprise plan — contact sales
                       </TooltipContent>
                     </UiTooltip>
@@ -1247,43 +1301,45 @@ function SsoTab() {
         <div className="space-y-4 lg:col-span-2">
           <GlassCard hover={false} className="p-5">
             <div className="flex items-center gap-2">
-              <Server className="h-4 w-4 accent-magenta" />
-              <h3 className="text-sm font-semibold tracking-tight">Access Policy</h3>
-              <Pill tone="amber" className="ml-1">demo</Pill>
+              <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+                <Server className="h-4 w-4 text-accent-purple" />
+              </span>
+              <h3 className="text-sm font-semibold tracking-tight">Access policy</h3>
+              <Pill tone="orange" className="ml-1">preview</Pill>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">
+            <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
               These switches are a preview of upcoming policy controls. They are local-only and do not yet persist or enforce.
             </p>
             <div className="mt-4 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <Label htmlFor="enforce-sso" className="text-sm">Enforce SSO</Label>
+                  <Label htmlFor="enforce-sso" className="text-sm font-medium">Enforce SSO</Label>
                   <p className="text-xs text-muted-foreground">Disable password login for all members.</p>
                 </div>
                 <Switch
                   id="enforce-sso"
                   checked={enforceSso}
                   onCheckedChange={setEnforceSso}
-                  aria-label="Enforce SSO (demo)"
+                  aria-label="Enforce SSO (preview)"
                 />
               </div>
-              <div className="h-px bg-white/5" />
+              <div className="glass-divider" />
               <div className="flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <Label htmlFor="scim" className="text-sm">SCIM provisioning</Label>
+                  <Label htmlFor="scim" className="text-sm font-medium">SCIM provisioning</Label>
                   <p className="text-xs text-muted-foreground">Auto-sync users & groups from your IdP.</p>
                 </div>
                 <Switch
                   id="scim"
                   checked={scim}
                   onCheckedChange={setScim}
-                  aria-label="SCIM provisioning (demo)"
+                  aria-label="SCIM provisioning (preview)"
                 />
               </div>
-              <div className="h-px bg-white/5" />
+              <div className="glass-divider" />
               <div className="space-y-2">
-                <Label htmlFor="session" className="flex items-center gap-1.5 text-sm">
-                  <Clock className="h-3.5 w-3.5 accent-amber" /> Session lifetime
+                <Label htmlFor="session" className="flex items-center gap-1.5 text-sm font-medium">
+                  <Clock className="h-3.5 w-3.5 text-accent-orange" /> Session lifetime
                 </Label>
                 <div className="flex items-center gap-2">
                   <Input
@@ -1293,13 +1349,12 @@ function SsoTab() {
                     max={720}
                     value={sessionHours}
                     onChange={(e) => setSessionHours(e.target.value)}
-                    className="h-8 w-24 font-mono text-sm"
+                    className="h-9 w-24 tabular-nums text-sm"
                   />
-                  <span className="font-mono text-xs text-muted-foreground">hours</span>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="ml-auto h-8 font-mono text-xs"
+                  <span className="text-xs text-muted-foreground">hours</span>
+                  <GlassButton
+                    variant="default"
+                    className="ml-auto h-9 px-3 text-xs"
                     onClick={() => {
                       setPolicyApplied(true);
                       toast("Policy preview updated (demo)", {
@@ -1308,7 +1363,7 @@ function SsoTab() {
                     }}
                   >
                     Apply
-                  </Button>
+                  </GlassButton>
                 </div>
                 <p className="text-xs text-muted-foreground">Idle timeout before re-authentication is required.</p>
               </div>
@@ -1317,29 +1372,31 @@ function SsoTab() {
 
           <GlassCard hover={false} className="p-5">
             <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 accent-emerald" />
+              <span className="rounded-lg bg-white/[0.05] p-1.5 ring-1 ring-white/[0.08]">
+                <ShieldCheck className="h-4 w-4 text-accent-mint" />
+              </span>
               <h3 className="text-sm font-semibold tracking-tight">Posture</h3>
             </div>
-            <ul className="mt-3 space-y-2 text-xs">
+            <ul className="mt-3 space-y-2.5 text-sm">
               {[
                 { l: "SSO-enforced accounts", v: "0%", c: "text-muted-foreground" },
                 { l: "MFA adoption", v: "—", c: "text-muted-foreground" },
-                { l: "SCIM-managed users", v: scim ? "syncing (preview)" : "off", c: scim ? "accent-amber" : "text-muted-foreground" },
-                { l: "Idle session cap (preview)", v: policyApplied ? `${sessionHours}h` : "—", c: policyApplied ? "accent-amber" : "text-muted-foreground" },
+                { l: "SCIM-managed users", v: scim ? "syncing (preview)" : "off", c: scim ? "text-accent-orange" : "text-muted-foreground" },
+                { l: "Idle session cap (preview)", v: policyApplied ? `${sessionHours}h` : "—", c: policyApplied ? "text-accent-orange" : "text-muted-foreground" },
               ].map((r) => (
                 <li key={r.l} className="flex items-center justify-between">
                   <span className="text-muted-foreground">{r.l}</span>
-                  <span className={cn("font-mono font-bold", r.c)}>{r.v}</span>
+                  <span className={cn("font-medium tabular-nums", r.c)}>{r.v}</span>
                 </li>
               ))}
             </ul>
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-2.5 text-[11px] text-amber-200/80">
-              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <div className="mt-3 flex items-start gap-2 rounded-xl bg-orange-500/[0.06] p-3 text-xs leading-relaxed text-orange-200/80 ring-1 ring-orange-500/15">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
               <span>SSO is not configured for this tenant. Contact sales to enable enterprise identity federation.</span>
             </div>
-            <Button variant="ghost" size="sm" className="mt-3 w-full font-mono text-xs" disabled>
+            <GlassButton variant="ghost" className="mt-3 w-full px-3 py-2 text-xs opacity-50" disabled>
               View access policy <ChevronRight className="h-3 w-3" />
-            </Button>
+            </GlassButton>
           </GlassCard>
         </div>
       </div>

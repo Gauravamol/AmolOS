@@ -1,8 +1,7 @@
 "use client";
-// AmolOS — root console switch
 
 import { useSentinel } from "@/lib/sentinelos/store";
-import { ThreeBackground } from "@/components/sentinelos/three-background";
+import { LiquidBackground } from "@/components/sentinelos/liquid-background";
 import { LandingHero } from "@/components/sentinelos/landing-hero";
 import { AppShell } from "@/components/sentinelos/app-shell";
 import { CommandPalette } from "@/components/sentinelos/command-palette";
@@ -21,9 +20,7 @@ export default function Home() {
 
   return (
     <>
-      <ThreeBackground />
-      {/* faint grid overlay for depth */}
-      <div aria-hidden className="cyber-grid fixed inset-0 -z-10 opacity-50" />
+      <LiquidBackground />
       {!booted ? (
         <LandingHero />
       ) : (

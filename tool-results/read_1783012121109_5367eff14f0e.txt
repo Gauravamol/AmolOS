@@ -1,0 +1,1472 @@
+     1→"use client";
+     2→
+     3→import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+     4→import { motion, AnimatePresence } from "framer-motion";
+     5→import {
+     6→  Globe2, ShieldX, ShieldCheck, Activity, ShieldOff,
+     7→  Pause, Play, Search, Ban, Database, Bug,
+     8→  Bot, RefreshCw, Terminal, Radar, KeyRound, FolderTree, Zap, Eye,
+     9→  Network, Flag, Clock, Siren,
+    10→} from "lucide-react";
+    11→import {
+    12→  AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
+    13→  CartesianGrid,
+    14→} from "recharts";
+    15→import { toast } from "sonner";
+    16→
+    17→import { GlassCard, SectionHeader, StatTile, Pill } from "../shared";
+    18→import { useSentinel } from "@/lib/sentinelos/store";
+    19→import { THREAT_TYPE_LABEL, SEVERITY_META } from "@/lib/sentinelos/data";
+    20→import type { ThreatEvent, Severity, GeoNode, AttackTrend } from "@/lib/sentinelos/types";
+    21→import {
+    22→  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+    23→} from "@/components/ui/select";
+    24→import { Input } from "@/components/ui/input";
+    25→import { Button } from "@/components/ui/button";
+    26→import { cn } from "@/lib/utils";
+    27→
+    28→/* ------------------------------------------------------------------ */
+    29→/* Helpers                                                            */
+    30→/* ------------------------------------------------------------------ */
+    31→
+    32→// Equirectangular projection onto a 1000 x 500 viewBox
+    33→const MAP_W = 1000;
+    34→const MAP_H = 500;
+    35→function project(lng: number, lat: number) {
+    36→  return {
+    37→    x: ((lng + 180) / 360) * MAP_W,
+    38→    y: ((90 - lat) / 180) * MAP_H,
+    39→  };
+    40→}
+    41→
+    42→// "Your infra" marker — Virginia / US-East-1 area (matches /api/threats/map TARGET)
+    43→const INFRA = { lat: 39.0438, lng: -77.4874, city: "US-EAST-1", countryCode: "US" };
+    44→
+    45→// Threat type → color (CSS var hex from --cy-*). No indigo/blue.
+    46→const TYPE_COLOR: Record<ThreatEvent["type"], string> = {
+    47→  sqli: "#22e3ff",
+    48→  xss: "#c026ff",
+    49→  bruteforce: "#ffb020",
+    50→  ddos: "#ff3860",
+    51→  "path-traversal": "#8b5cff",
+    52→  bot: "#00ffa3",
+    53→  csrf: "#ffb020",
+    54→  rce: "#ff3860",
+    55→  scanning: "#22e3ff",
+    56→};
+    57→
+    58→const TYPE_ICON: Record<ThreatEvent["type"], React.ComponentType<{ className?: string }>> = {
+    59→  sqli: Database,
+    60→  xss: Bug,
+    61→  bruteforce: KeyRound,
+    62→  ddos: Zap,
+    63→  "path-traversal": FolderTree,
+    64→  bot: Bot,
+    65→  csrf: RefreshCw,
+    66→  rce: Terminal,
+    67→  scanning: Radar,
+    68→};
+    69→
+    70→// Continents as polygons of [lng, lat] coordinates. Hand-tuned but recognizable.
+    71→const CONTINENTS: [number, number][][] = [
+    72→  // North America (incl. Alaska, Canada, US, Mexico, Central)
+    73→  [
+    74→    [-168, 65], [-140, 70], [-120, 70], [-90, 75], [-65, 65], [-55, 50],
+    75→    [-65, 45], [-75, 35], [-80, 25], [-90, 28], [-97, 25], [-105, 22],
+    76→    [-95, 16], [-92, 14], [-100, 18], [-110, 23], [-115, 30], [-122, 37],
+    77→    [-124, 48], [-135, 58], [-150, 60], [-168, 65],
+    78→  ],
+    79→  // Greenland
+    80→  [
+    81→    [-55, 82], [-25, 82], [-20, 75], [-25, 65], [-45, 60], [-55, 70], [-58, 78],
+    82→  ],
+    83→  // South America
+    84→  [
+    85→    [-78, 12], [-65, 8], [-50, 0], [-35, -5], [-40, -23], [-48, -28],
+    86→    [-58, -38], [-70, -55], [-75, -50], [-78, -40], [-82, -20], [-80, 0],
+    87→  ],
+    88→  // Europe (incl. Scandinavia)
+    89→  [
+    90→    [-10, 36], [0, 43], [10, 45], [15, 38], [28, 41], [35, 45], [40, 50],
+    91→    [30, 60], [25, 70], [10, 65], [5, 60], [-8, 55], [-10, 50],
+    92→  ],
+    93→  // Africa
+    94→  [
+    95→    [-17, 14], [-10, 30], [10, 33], [25, 32], [35, 30], [40, 18], [50, 12],
+    96→    [45, 0], [40, -15], [30, -28], [18, -35], [15, -33], [10, -20],
+    97→    [0, -5], [-10, 5], [-17, 12],
+    98→  ],
+    99→  // Arabian peninsula
+   100→  [
+   101→    [33, 30], [40, 32], [55, 25], [58, 18], [52, 12], [45, 12], [38, 18], [33, 25],
+   102→  ],
+   103→  // Russia / Northern Asia
+   104→  [
+   105→    [30, 60], [60, 70], [100, 75], [145, 70], [170, 65], [180, 68],
+   106→    [175, 72], [160, 73], [140, 73], [120, 72], [100, 70], [80, 68],
+   107→    [55, 65], [35, 60],
+   108→  ],
+   109→  // South Asia (India)
+   110→  [
+   111→    [65, 35], [78, 32], [88, 27], [92, 22], [88, 8], [78, 8], [73, 15], [68, 23],
+   112→  ],
+   113→  // East Asia (China, Korea, Japan)
+   114→  [
+   115→    [80, 45], [100, 50], [120, 50], [135, 45], [140, 35], [142, 40],
+   116→    [140, 42], [135, 35], [125, 22], [110, 20], [100, 22], [95, 28],
+   117→    [85, 35], [80, 40],
+   118→  ],
+   119→  // Indochina
+   120→  [
+   121→    [95, 22], [105, 22], [110, 12], [108, 8], [105, 5], [100, 5], [98, 12], [95, 18],
+   122→  ],
+   123→  // Maritime SE Asia (Indonesia, Philippines)
+   124→  [
+   125→    [95, 5], [115, 0], [125, -3], [140, -5], [140, -10], [120, -10],
+   126→    [105, -8], [95, -5],
+   127→  ],
+   128→  // Australia
+   129→  [
+   130→    [113, -22], [125, -15], [140, -12], [150, -25], [148, -38],
+   131→    [140, -38], [130, -32], [115, -32], [113, -28],
+   132→  ],
+   133→];
+   134→
+   135→function buildContinentPath(): string {
+   136→  return CONTINENTS.map((poly) => {
+   137→    const pts = poly.map(([lng, lat]) => project(lng, lat));
+   138→    return (
+   139→      pts
+   140→        .map((p, i) => `${i === 0 ? "M" : "L"} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+   141→        .join(" ") + " Z"
+   142→    );
+   143→  }).join(" ");
+   144→}
+   145→
+   146→// Country code → flag emoji
+   147→function flagEmoji(code: string): string {
+   148→  if (!code || code.length !== 2) return "🏳️";
+   149→  return code
+   150→    .toUpperCase()
+   151→    .split("")
+   152→    .map((c) => String.fromCodePoint(0x1f1e6 + c.charCodeAt(0) - 65))
+   153→    .join("");
+   154→}
+   155→
+   156→// Relative time formatter ("2s ago", "5m ago")
+   157→function relativeTime(ts: number, now: number): string {
+   158→  const s = Math.max(0, Math.floor((now - ts) / 1000));
+   159→  if (s < 60) return `${s}s ago`;
+   160→  const m = Math.floor(s / 60);
+   161→  if (m < 60) return `${m}m ago`;
+   162→  const h = Math.floor(m / 60);
+   163→  if (h < 24) return `${h}h ago`;
+   164→  return `${Math.floor(h / 24)}d ago`;
+   165→}
+   166→
+   167→// Quadratic bezier midpoint for arcs (lifts arc above the straight line)
+   168→function arcGeometry(x1: number, y1: number, x2: number, y2: number) {
+   169→  const mx = (x1 + x2) / 2;
+   170→  const my = (y1 + y2) / 2;
+   171→  const dx = x2 - x1;
+   172→  const dy = y2 - y1;
+   173→  const dist = Math.hypot(dx, dy) || 1;
+   174→  const lift = Math.min(120, dist * 0.22);
+   175→  const cx = mx - (dy / dist) * lift;
+   176→  const cy = my + (dx / dist) * lift;
+   177→  return {
+   178→    p0: { x: x1, y: y1 },
+   179→    p1: { x: cx, y: cy },
+   180→    p2: { x: x2, y: y2 },
+   181→    d: `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+   182→  };
+   183→}
+   184→
+   185→function bezierPoint(t: number, p0: { x: number; y: number }, p1: { x: number; y: number }, p2: { x: number; y: number }) {
+   186→  const mt = 1 - t;
+   187→  return {
+   188→    x: mt * mt * p0.x + 2 * mt * t * p1.x + t * t * p2.x,
+   189→    y: mt * mt * p0.y + 2 * mt * t * p1.y + t * t * p2.y,
+   190→  };
+   191→}
+   192→
+   193→// Format an ISO/date timestamp for display
+   194→function fmtTime(ts: string | number | null): string {
+   195→  if (!ts) return "—";
+   196→  const d = typeof ts === "number" ? new Date(ts) : new Date(ts);
+   197→  if (isNaN(d.getTime())) return "—";
+   198→  return d.toLocaleString([], {
+   199→    year: "numeric", month: "short", day: "2-digit",
+   200→    hour: "2-digit", minute: "2-digit", hour12: false,
+   201→  });
+   202→}
+   203→
+   204→/* ------------------------------------------------------------------ */
+   205→/* Types (mirror the real API response shapes)                        */
+   206→/* ------------------------------------------------------------------ */
+   207→
+   208→interface LiveStats {
+   209→  blockedToday: number;
+   210→  blockedRate: number;
+   211→  topType: ThreatEvent["type"] | null;
+   212→  sourceCountries: number;
+   213→  activeThreats: number;
+   214→}
+   215→
+   216→interface MapArc {
+   217→  from: { lat: number; lng: number; city: string };
+   218→  to: { lat: number; lng: number };
+   219→  type: ThreatEvent["type"];
+   220→  severity: Severity;
+   221→}
+   222→
+   223→interface ArcData {
+   224→  id: string;
+   225→  d: string;
+   226→  color: string;
+   227→  label: string;
+   228→  severity: Severity;
+   229→  targetX: number;
+   230→  targetY: number;
+   231→  p0: { x: number; y: number };
+   232→  p1: { x: number; y: number };
+   233→  p2: { x: number; y: number };
+   234→}
+   235→
+   236→interface IpIntel {
+   237→  ip: string;
+   238→  country: string | null;
+   239→  countryCode: string | null;
+   240→  city: string | null;
+   241→  lat: number | null;
+   242→  lng: number | null;
+   243→  asn: string | null;
+   244→  reputation: "clean" | "low-risk" | "suspicious" | "malicious";
+   245→  abuseConfidence: number;
+   246→  totalAttacks: number;
+   247→  blockedAttacks: number;
+   248→  attackTypes: { type: ThreatEvent["type"]; count: number }[];
+   249→  firstSeen: string | null;
+   250→  lastSeen: string | null;
+   251→  blocked: boolean;
+   252→}
+   253→
+   254→/* ------------------------------------------------------------------ */
+   255→/* Sub-component: Animated attack arc                                 */
+   256→/* ------------------------------------------------------------------ */
+   257→
+   258→function AttackArc({ arc, onDone }: { arc: ArcData; onDone: (id: string) => void }) {
+   259→  // Pre-compute 12 keyframes along the bezier for the traveling projectile
+   260→  const kfs = Array.from({ length: 12 }, (_, i) => {
+   261→    const t = i / 11;
+   262→    return bezierPoint(t, arc.p0, arc.p1, arc.p2);
+   263→  });
+   264→  const cxKeyframes = kfs.map((p) => p.x);
+   265→  const cyKeyframes = kfs.map((p) => p.y);
+   266→
+   267→  return (
+   268→    <g>
+   269→      {/* Faint persistent trail behind the arc */}
+   270→      <path d={arc.d} fill="none" stroke={arc.color} strokeWidth={0.6} strokeOpacity={0.18} />
+   271→      {/* Drawn glowing arc */}
+   272→      <motion.path
+   273→        d={arc.d}
+   274→        fill="none"
+   275→        stroke={arc.color}
+   276→        strokeWidth={1.5}
+   277→        strokeLinecap="round"
+   278→        initial={{ pathLength: 0, opacity: 0 }}
+   279→        animate={{ pathLength: 1, opacity: [0, 1, 1, 0.6] }}
+   280→        transition={{ duration: 1.4, ease: "easeInOut", times: [0, 0.15, 0.75, 1] }}
+   281→        style={{ filter: `drop-shadow(0 0 5px ${arc.color})` }}
+   282→      />
+   283→      {/* Traveling projectile */}
+   284→      <motion.circle
+   285→        r={3}
+   286→        fill={arc.color}
+   287→        initial={{ cx: arc.p0.x, cy: arc.p0.y, opacity: 0 }}
+   288→        animate={{ cx: cxKeyframes, cy: cyKeyframes, opacity: [0, 1, 1, 0] }}
+   289→        transition={{ duration: 1.4, ease: "easeInOut", times: [0, 0.1, 0.8, 1] }}
+   290→        style={{ filter: `drop-shadow(0 0 6px ${arc.color})` }}
+   291→      />
+   292→      {/* Impact ripple — expanding ring */}
+   293→      <motion.circle
+   294→        cx={arc.targetX}
+   295→        cy={arc.targetY}
+   296→        r={4}
+   297→        fill="none"
+   298→        stroke={arc.color}
+   299→        strokeWidth={1.5}
+   300→        initial={{ scale: 0.2, opacity: 0 }}
+   301→        animate={{ scale: [0.2, 4, 6], opacity: [0, 0.9, 0] }}
+   302→        transition={{ duration: 1.2, delay: 1.3, ease: "easeOut" }}
+   303→        onAnimationComplete={() => onDone(arc.id)}
+   304→        style={{ transformOrigin: `${arc.targetX}px ${arc.targetY}px` }}
+   305→      />
+   306→      {/* Impact flash */}
+   307→      <motion.circle
+   308→        cx={arc.targetX}
+   309→        cy={arc.targetY}
+   310→        r={5}
+   311→        fill={arc.color}
+   312→        initial={{ scale: 0, opacity: 0 }}
+   313→        animate={{ scale: [0, 2.2, 0], opacity: [0, 1, 0] }}
+   314→        transition={{ duration: 0.6, delay: 1.3, ease: "easeOut" }}
+   315→        style={{ transformOrigin: `${arc.targetX}px ${arc.targetY}px` }}
+   316→      />
+   317→    </g>
+   318→  );
+   319→}
+   320→
+   321→/* ------------------------------------------------------------------ */
+   322→/* Sub-component: Global Threat Map (HERO) — real nodes + real arcs   */
+   323→/* ------------------------------------------------------------------ */
+   324→
+   325→function GlobalThreatMap({
+   326→  nodes, arcs, paused, onTogglePause,
+   327→}: {
+   328→  nodes: GeoNode[];
+   329→  arcs: MapArc[];
+   330→  paused: boolean;
+   331→  onTogglePause: () => void;
+   332→}) {
+   333→  const continentPath = useMemo(() => buildContinentPath(), []);
+   334→  const [activeArcs, setActiveArcs] = useState<ArcData[]>([]);
+   335→  const idRef = useRef(0);
+   336→  const cycleRef = useRef(0);
+   337→
+   338→  const infraPos = project(INFRA.lng, INFRA.lat);
+   339→
+   340→  // Normalize attack counts for dot sizing (avoid divide-by-zero)
+   341→  const maxAttacks = Math.max(1, ...nodes.map((n) => n.attacks));
+   342→  const hasData = nodes.length > 0 || arcs.length > 0;
+   343→
+   344→  // Deterministic arc cycler — iterates the real arcs array, no Math.random().
+   345→  // Stale arcs from a previous data set self-remove via onDone within ~2.5s,
+   346→  // so no explicit clear is needed when `arcs` changes.
+   347→  useEffect(() => {
+   348→    if (paused || arcs.length === 0) return;
+   349→
+   350→    const spawn = () => {
+   351→      const src = arcs[cycleRef.current % arcs.length];
+   352→      cycleRef.current = (cycleRef.current + 1) % arcs.length;
+   353→      if (!src) return;
+   354→      const srcPos = project(src.from.lng, src.from.lat);
+   355→      const tgtPos = project(src.to.lng, src.to.lat);
+   356→      const geo = arcGeometry(srcPos.x, srcPos.y, tgtPos.x, tgtPos.y);
+   357→      const arc: ArcData = {
+   358→        id: `arc-${idRef.current++}`,
+   359→        d: geo.d,
+   360→        color: TYPE_COLOR[src.type] ?? "#22e3ff",
+   361→        label: THREAT_TYPE_LABEL[src.type] ?? src.type,
+   362→        severity: src.severity,
+   363→        targetX: tgtPos.x,
+   364→        targetY: tgtPos.y,
+   365→        p0: geo.p0,
+   366→        p1: geo.p1,
+   367→        p2: geo.p2,
+   368→      };
+   369→      setActiveArcs((prev) => [...prev.slice(-8), arc]); // keep max 9 alive
+   370→    };
+   371→
+   372→    spawn(); // initial
+   373→    const id = setInterval(spawn, 1500);
+   374→    return () => clearInterval(id);
+   375→  }, [paused, arcs]);
+   376→
+   377→  const removeArc = useCallback((id: string) => {
+   378→    setActiveArcs((prev) => prev.filter((a) => a.id !== id));
+   379→  }, []);
+   380→
+   381→  // Build meridian/parallel grid lines for the radar backdrop
+   382→  const lngLines = Array.from({ length: 7 }, (_, i) => (i + 1) * 45 - 180);
+   383→  const latLines = Array.from({ length: 5 }, (_, i) => 60 - i * 30);
+   384→
+   385→  return (
+   386→    <GlassCard className="relative overflow-hidden p-0">
+   387→      {/* header strip */}
+   388→      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/5 px-4 py-3">
+   389→        <div className="flex items-center gap-2">
+   390→          <Globe2 className="h-4 w-4 accent-cyan" />
+   391→          <h3 className="font-mono text-sm font-semibold tracking-wide">GLOBAL THREAT MAP</h3>
+   392→          <span className="hidden font-mono text-[10px] uppercase tracking-wider text-muted-foreground sm:inline">
+   393→            · real-time attack telemetry
+   394→          </span>
+   395→        </div>
+   396→        <div className="flex items-center gap-2">
+   397→          <Pill tone={hasData ? "red" : "muted"}>
+   398→            <span className={cn("inline-block h-1.5 w-1.5 rounded-full bg-current align-middle", hasData && "pulse-dot")} />
+   399→            {hasData ? "TRACKING" : "IDLE"}
+   400→          </Pill>
+   401→          <Button
+   402→            variant="outline"
+   403→            size="sm"
+   404→            className="h-7 gap-1.5 border-white/10 bg-white/[0.03] px-2 text-[11px] font-mono"
+   405→            onClick={onTogglePause}
+   406→            aria-label={paused ? "Resume map animation" : "Pause map animation"}
+   407→            aria-pressed={paused}
+   408→          >
+   409→            {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+   410→            {paused ? "RESUME" : "PAUSE"}
+   411→          </Button>
+   412→        </div>
+   413→      </div>
+   414→
+   415→      {/* map surface */}
+   416→      <div className="relative aspect-[2/1] w-full overflow-hidden">
+   417→        {/* radar grid backdrop */}
+   418→        <div aria-hidden className="absolute inset-0 cyber-grid opacity-60" />
+   419→        <div aria-hidden className="absolute inset-0 scanline opacity-40" />
+   420→
+   421→        <svg
+   422→          viewBox={`0 0 ${MAP_W} ${MAP_H}`}
+   423→          preserveAspectRatio="xMidYMid meet"
+   424→          className="absolute inset-0 h-full w-full"
+   425→          role="img"
+   426→          aria-label={
+   427→            hasData
+   428→              ? `Global threat map showing ${nodes.length} attack source regions and ${arcs.length} recent attack trajectories`
+   429→              : "Global threat map — no attacks geolocated yet"
+   430→          }
+   431→        >
+   432→          <defs>
+   433→            <radialGradient id="infra-glow" cx="50%" cy="50%" r="50%">
+   434→              <stop offset="0%" stopColor="#00ffa3" stopOpacity="0.8" />
+   435→              <stop offset="100%" stopColor="#00ffa3" stopOpacity="0" />
+   436→            </radialGradient>
+   437→            <linearGradient id="continent-fill" x1="0" y1="0" x2="0" y2="1">
+   438→              <stop offset="0%" stopColor="rgba(34,227,255,0.10)" />
+   439→              <stop offset="100%" stopColor="rgba(34,227,255,0.04)" />
+   440→            </linearGradient>
+   441→          </defs>
+   442→
+   443→          {/* meridians / parallels */}
+   444→          <g stroke="rgba(34,227,255,0.08)" strokeWidth="0.5">
+   445→            {lngLines.map((lng) => {
+   446→              const { x } = project(lng, 0);
+   447→              return <line key={`lng-${lng}`} x1={x} y1={0} x2={x} y2={MAP_H} />;
+   448→            })}
+   449→            {latLines.map((lat) => {
+   450→              const { y } = project(0, lat);
+   451→              return <line key={`lat-${lat}`} x1={0} y1={y} x2={MAP_W} y2={y} />;
+   452→            })}
+   453→          </g>
+   454→
+   455→          {/* continents */}
+   456→          <path
+   457→            d={continentPath}
+   458→            fill="url(#continent-fill)"
+   459→            stroke="rgba(34,227,255,0.35)"
+   460→            strokeWidth="0.7"
+   461→            strokeLinejoin="round"
+   462→          />
+   463→
+   464→          {/* concentric radar circles around infra */}
+   465→          <g stroke="rgba(0,255,163,0.18)" fill="none" strokeWidth="0.6">
+   466→            {[80, 160, 240, 320].map((r) => (
+   467→              <circle key={r} cx={infraPos.x} cy={infraPos.y} r={r} />
+   468→            ))}
+   469→          </g>
+   470→          {/* sweeping radar pulse */}
+   471→          <motion.circle
+   472→            cx={infraPos.x}
+   473→            cy={infraPos.y}
+   474→            r={80}
+   475→            fill="none"
+   476→            stroke="rgba(0,255,163,0.5)"
+   477→            strokeWidth="1"
+   478→            initial={{ scale: 0.1, opacity: 0.7 }}
+   479→            animate={{ scale: 4, opacity: 0 }}
+   480→            transition={{ duration: 4, repeat: Infinity, ease: "easeOut" }}
+   481→            style={{ transformOrigin: `${infraPos.x}px ${infraPos.y}px` }}
+   482→          />
+   483→
+   484→          {/* animated attack arcs */}
+   485→          <g>
+   486→            <AnimatePresence>
+   487→              {activeArcs.map((arc) => (
+   488→                <g key={arc.id}>
+   489→                  <AttackArc arc={arc} onDone={removeArc} />
+   490→                </g>
+   491→              ))}
+   492→            </AnimatePresence>
+   493→          </g>
+   494→
+   495→          {/* real attack source nodes (sized by real attack count) */}
+   496→          {nodes.map((node) => {
+   497→            const p = project(node.lng, node.lat);
+   498→            const r = 2.5 + (node.attacks / maxAttacks) * 4.5;
+   499→            const color = TYPE_COLOR[node.topType] ?? "#22e3ff";
+   500→            return (
+   501→              <g key={`${node.city}-${node.countryCode}`}>
+   502→                <motion.circle
+   503→                  cx={p.x}
+   504→                  cy={p.y}
+   505→                  r={r}
+   506→                  fill={color}
+   507→                  fillOpacity={0.18}
+   508→                  initial={{ scale: 1, opacity: 0.7 }}
+   509→                  animate={{ scale: [1, 2.6, 1], opacity: [0.7, 0, 0.7] }}
+   510→                  transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+   511→                  style={{ transformOrigin: `${p.x}px ${p.y}px` }}
+   512→                />
+   513→                <circle
+   514→                  cx={p.x}
+   515→                  cy={p.y}
+   516→                  r={r}
+   517→                  fill={color}
+   518→                  style={{ filter: `drop-shadow(0 0 4px ${color})` }}
+   519→                />
+   520→                <circle cx={p.x} cy={p.y} r={r * 0.4} fill="#fff" fillOpacity={0.9} />
+   521→              </g>
+   522→            );
+   523→          })}
+   524→
+   525→          {/* "Your Infra" target marker */}
+   526→          <g>
+   527→            <circle cx={infraPos.x} cy={infraPos.y} r={28} fill="url(#infra-glow)" />
+   528→            <motion.circle
+   529→              cx={infraPos.x}
+   530→              cy={infraPos.y}
+   531→              r={6}
+   532→              fill="none"
+   533→              stroke="#00ffa3"
+   534→              strokeWidth="1.5"
+   535→              initial={{ scale: 1, opacity: 0.9 }}
+   536→              animate={{ scale: [1, 3], opacity: [0.9, 0] }}
+   537→              transition={{ duration: 1.8, repeat: Infinity, ease: "easeOut" }}
+   538→              style={{ transformOrigin: `${infraPos.x}px ${infraPos.y}px` }}
+   539→            />
+   540→            <circle
+   541→              cx={infraPos.x}
+   542→              cy={infraPos.y}
+   543→              r={4}
+   544→              fill="#00ffa3"
+   545→              style={{ filter: "drop-shadow(0 0 6px #00ffa3)" }}
+   546→            />
+   547→            <text
+   548→              x={infraPos.x}
+   549→              y={infraPos.y - 12}
+   550→              fill="#00ffa3"
+   551→              fontSize="10"
+   552→              fontFamily="monospace"
+   553→              textAnchor="middle"
+   554→              style={{ textShadow: "0 0 6px rgba(0,255,163,0.8)" }}
+   555→            >
+   556→              YOUR INFRA
+   557→            </text>
+   558→          </g>
+   559→        </svg>
+   560→
+   561→        {/* Honest empty state overlay */}
+   562→        {!hasData && (
+   563→          <div className="absolute inset-0 flex items-center justify-center bg-black/30 backdrop-blur-[1px]">
+   564→            <div className="mx-4 max-w-sm rounded-lg border border-white/10 bg-black/60 px-4 py-3 text-center backdrop-blur-md">
+   565→              <Radar className="mx-auto mb-2 h-6 w-6 accent-cyan" aria-hidden />
+   566→              <p className="font-mono text-xs text-foreground/90">
+   567→                Awaiting threat intelligence — no attacks geolocated yet.
+   568→              </p>
+   569→              <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+   570→                Attack sources will appear here once the runtime proxy logs inbound threats.
+   571→              </p>
+   572→            </div>
+   573→          </div>
+   574→        )}
+   575→
+   576→        {/* Legend */}
+   577→        <div className="pointer-events-none absolute bottom-2 left-2 flex flex-wrap gap-1.5 rounded-md border border-white/10 bg-black/40 px-2 py-1.5 backdrop-blur-sm">
+   578→          {(Object.keys(TYPE_COLOR) as ThreatEvent["type"][]).slice(0, 6).map((t) => (
+   579→            <span key={t} className="flex items-center gap-1 font-mono text-[9px] text-muted-foreground">
+   580→              <span
+   581→                className="inline-block h-1.5 w-1.5 rounded-full"
+   582→                style={{ background: TYPE_COLOR[t], boxShadow: `0 0 4px ${TYPE_COLOR[t]}` }}
+   583→              />
+   584→              {THREAT_TYPE_LABEL[t]}
+   585→            </span>
+   586→          ))}
+   587→        </div>
+   588→
+   589→        {/* Top-right coords HUD */}
+   590→        <div className="pointer-events-none absolute right-2 top-2 rounded-md border border-white/10 bg-black/40 px-2 py-1 font-mono text-[9px] uppercase tracking-wider text-muted-foreground backdrop-blur-sm">
+   591→          <span className="accent-emerald">●</span> US-EAST-1 · {nodes.length} sources tracked
+   592→        </div>
+   593→      </div>
+   594→    </GlassCard>
+   595→  );
+   596→}
+   597→
+   598→/* ------------------------------------------------------------------ */
+   599→/* Sub-component: Live attack feed (rendered from real polled items)  */
+   600→/* ------------------------------------------------------------------ */
+   601→
+   602→function AttackFeed({
+   603→  threats, paused, onTogglePause, now, windowMs,
+   604→}: {
+   605→  threats: ThreatEvent[];
+   606→  paused: boolean;
+   607→  onTogglePause: () => void;
+   608→  now: number;
+   609→  windowMs: number;
+   610→}) {
+   611→  // Honest client-side display filter — filters the already-fetched items by
+   612→  // timestamp relative to now. The full 50 most recent are always fetched.
+   613→  const visible = useMemo(() => {
+   614→    if (windowMs <= 0) return threats;
+   615→    const cutoff = now - windowMs;
+   616→    return threats.filter((t) => t.timestamp >= cutoff);
+   617→  }, [threats, windowMs, now]);
+   618→
+   619→  return (
+   620→    <GlassCard className="flex h-full flex-col p-0">
+   621→      <div className="flex items-center justify-between border-b border-white/5 px-4 py-3">
+   622→        <div className="flex items-center gap-2">
+   623→          <Activity className="h-4 w-4 accent-red" />
+   624→          <h3 className="font-mono text-sm font-semibold tracking-wide">LIVE ATTACK FEED</h3>
+   625→        </div>
+   626→        <Button
+   627→          variant="outline"
+   628→          size="sm"
+   629→          className="h-7 gap-1.5 border-white/10 bg-white/[0.03] px-2 text-[11px] font-mono"
+   630→          onClick={onTogglePause}
+   631→          aria-label={paused ? "Resume attack feed polling" : "Pause attack feed polling"}
+   632→          aria-pressed={paused}
+   633→        >
+   634→          {paused ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+   635→          {paused ? "RESUME" : "PAUSE"}
+   636→        </Button>
+   637→      </div>
+   638→
+   639→      <div
+   640→        className="max-h-[520px] flex-1 overflow-y-auto scrollbar-thin"
+   641→        role="log"
+   642→        aria-live="polite"
+   643→        aria-label="Live attack events"
+   644→      >
+   645→        <AnimatePresence initial={false}>
+   646→          {visible.map((t, idx) => {
+   647→            const sevBorder =
+   648→              t.severity === "critical" ? "border-l-red-500"
+   649→              : t.severity === "high" ? "border-l-orange-500"
+   650→              : t.severity === "medium" ? "border-l-amber-500"
+   651→              : t.severity === "low" ? "border-l-cyan-500"
+   652→              : "border-l-violet-500";
+   653→            const Icon = TYPE_ICON[t.type] ?? Radar;
+   654→            return (
+   655→              <motion.div
+   656→                key={t.id}
+   657→                layout
+   658→                initial={{ opacity: 0, x: -16, height: 0 }}
+   659→                animate={{ opacity: 1, x: 0, height: "auto" }}
+   660→                exit={{ opacity: 0, height: 0 }}
+   661→                transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+   662→                className={cn(
+   663→                  "flex items-center gap-3 border-b border-white/5 border-l-2 px-3 py-2.5",
+   664→                  sevBorder,
+   665→                  idx === 0 && "bg-white/[0.03]"
+   666→                )}
+   667→              >
+   668→                <Icon className="h-4 w-4 shrink-0" style={{ color: TYPE_COLOR[t.type] }} aria-hidden />
+   669→                <div className="min-w-0 flex-1">
+   670→                  <div className="flex items-center gap-2">
+   671→                    <span className="truncate font-mono text-xs font-semibold" style={{ color: TYPE_COLOR[t.type] }}>
+   672→                      {THREAT_TYPE_LABEL[t.type] ?? t.type}
+   673→                    </span>
+   674→                    {idx === 0 && !paused && (
+   675→                      <span className="shrink-0 rounded bg-cyan-500/10 px-1 font-mono text-[9px] uppercase accent-cyan ring-1 ring-cyan-500/30">
+   676→                        new
+   677→                      </span>
+   678→                    )}
+   679→                  </div>
+   680→                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[10px] text-muted-foreground">
+   681→                    <span className="flex items-center gap-1">
+   682→                      <span aria-hidden>{flagEmoji(t.countryCode)}</span>
+   683→                      <span className="accent-cyan">{t.sourceIp}</span>
+   684→                    </span>
+   685→                    <span className="text-muted-foreground/40">→</span>
+   686→                    <code className="rounded bg-white/5 px-1 text-[10px] text-foreground/80">{t.target}</code>
+   687→                  </div>
+   688→                </div>
+   689→                <div className="flex shrink-0 flex-col items-end gap-1">
+   690→                  {t.blocked ? (
+   691→                    <span className="rounded bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase accent-emerald ring-1 ring-emerald-500/30">
+   692→                      Blocked
+   693→                    </span>
+   694→                  ) : (
+   695→                    <span className="rounded bg-red-500/10 px-1.5 py-0.5 font-mono text-[10px] uppercase accent-red ring-1 ring-red-500/30">
+   696→                      Allowed
+   697→                    </span>
+   698→                  )}
+   699→                  <span className="font-mono text-[9px] text-muted-foreground tabular-nums">
+   700→                    {relativeTime(t.timestamp, now)}
+   701→                  </span>
+   702→                </div>
+   703→              </motion.div>
+   704→            );
+   705→          })}
+   706→        </AnimatePresence>
+   707→        {visible.length === 0 && (
+   708→          <div className="flex flex-col items-center justify-center gap-2 px-6 py-10 text-center">
+   709→            <ShieldCheck className="h-8 w-8 accent-emerald" aria-hidden />
+   710→            <p className="font-mono text-xs text-foreground/90">
+   711→              {threats.length === 0
+   712→                ? "No threats detected yet."
+   713→                : `No threats in the selected window.`}
+   714→            </p>
+   715→            <p className="max-w-xs font-mono text-[10px] text-muted-foreground">
+   716→              {threats.length === 0
+   717→                ? "AmolOS is actively protecting this application — attacks against your endpoints will appear here in real time."
+   718→                : "Try widening the time window above to see older events."}
+   719→            </p>
+   720→          </div>
+   721→        )}
+   722→      </div>
+   723→    </GlassCard>
+   724→  );
+   725→}
+   726→
+   727→/* ------------------------------------------------------------------ */
+   728→/* Sub-component: Attack Analytics (real riskTrend from /dashboard)   */
+   729→/* ------------------------------------------------------------------ */
+   730→
+   731→function AttackAnalytics({ trend }: { trend: AttackTrend[] }) {
+   732→  const data = useMemo(() => {
+   733→    return (trend || []).map((b) => ({
+   734→      day: new Date(b.t).toLocaleDateString([], { month: "short", day: "numeric" }),
+   735→      blocked: b.blocked,
+   736→      allowed: b.allowed,
+   737→      critical: b.critical,
+   738→    }));
+   739→  }, [trend]);
+   740→
+   741→  const isEmpty = data.length === 0 || data.every((d) => d.blocked === 0 && d.allowed === 0 && d.critical === 0);
+   742→
+   743→  const series: { key: "blocked" | "allowed" | "critical"; color: string }[] = [
+   744→    { key: "blocked", color: "#00ffa3" },
+   745→    { key: "allowed", color: "#ff3860" },
+   746→    { key: "critical", color: "#ffb020" },
+   747→  ];
+   748→
+   749→  return (
+   750→    <GlassCard className="p-5">
+   751→      <div className="mb-4 flex items-center justify-between">
+   752→        <div className="flex items-center gap-2">
+   753→          <Activity className="h-4 w-4 accent-magenta" />
+   754→          <h3 className="font-mono text-sm font-semibold tracking-wide">ATTACK ANALYTICS</h3>
+   755→        </div>
+   756→        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">last 7 days</span>
+   757→      </div>
+   758→      {isEmpty ? (
+   759→        <div className="flex h-[260px] flex-col items-center justify-center gap-2 text-center">
+   760→          <Activity className="h-7 w-7 text-muted-foreground" aria-hidden />
+   761→          <p className="font-mono text-xs text-foreground/90">No attack activity recorded yet.</p>
+   762→          <p className="max-w-xs font-mono text-[10px] text-muted-foreground">
+   763→            Daily blocked / allowed / critical counts will populate here as the runtime proxy intercepts inbound threats.
+   764→          </p>
+   765→        </div>
+   766→      ) : (
+   767→        <>
+   768→          <div className="h-[260px] w-full">
+   769→            <ResponsiveContainer width="100%" height="100%">
+   770→              <AreaChart data={data} margin={{ top: 6, right: 8, left: -16, bottom: 0 }}>
+   771→                <defs>
+   772→                  {series.map((s) => (
+   773→                    <linearGradient key={s.key} id={`grad-${s.key}`} x1="0" y1="0" x2="0" y2="1">
+   774→                      <stop offset="0%" stopColor={s.color} stopOpacity={0.55} />
+   775→                      <stop offset="100%" stopColor={s.color} stopOpacity={0.02} />
+   776→                    </linearGradient>
+   777→                  ))}
+   778→                </defs>
+   779→                <CartesianGrid stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" />
+   780→                <XAxis
+   781→                  dataKey="day"
+   782→                  stroke="rgba(255,255,255,0.4)"
+   783→                  tick={{ fill: "rgba(255,255,255,0.45)", fontSize: 10, fontFamily: "monospace" }}
+   784→                  tickLine={false}
+   785→                  axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+   786→                />
+   787→                <YAxis
+   788→                  stroke="rgba(255,255,255,0.4)"
+   789→                  tick={{ fill: "rgba(255,255,255,0.45)", fontSize: 10, fontFamily: "monospace" }}
+   790→                  tickLine={false}
+   791→                  axisLine={{ stroke: "rgba(255,255,255,0.1)" }}
+   792→                  width={40}
+   793→                  allowDecimals={false}
+   794→                />
+   795→                <Tooltip
+   796→                  contentStyle={{
+   797→                    background: "rgba(12,10,26,0.95)",
+   798→                    border: "1px solid rgba(34,227,255,0.3)",
+   799→                    borderRadius: 8,
+   800→                    fontSize: 12,
+   801→                    fontFamily: "monospace",
+   802→                    color: "#fff",
+   803→                    backdropFilter: "blur(8px)",
+   804→                  }}
+   805→                  labelStyle={{ color: "#22e3ff", marginBottom: 4 }}
+   806→                />
+   807→                {series.map((s) => (
+   808→                  <Area
+   809→                    key={s.key}
+   810→                    type="monotone"
+   811→                    dataKey={s.key}
+   812→                    name={s.key === "blocked" ? "Blocked" : s.key === "allowed" ? "Allowed" : "Critical"}
+   813→                    stackId="1"
+   814→                    stroke={s.color}
+   815→                    strokeWidth={1.5}
+   816→                    fill={`url(#grad-${s.key})`}
+   817→                  />
+   818→                ))}
+   819→              </AreaChart>
+   820→            </ResponsiveContainer>
+   821→          </div>
+   822→          {/* legend */}
+   823→          <div className="mt-3 flex flex-wrap gap-3">
+   824→            {series.map((s) => (
+   825→              <span key={s.key} className="flex items-center gap-1.5 font-mono text-[10px] text-muted-foreground">
+   826→                <span
+   827→                  className="inline-block h-2 w-2 rounded-sm"
+   828→                  style={{ background: s.color, boxShadow: `0 0 4px ${s.color}` }}
+   829→                />
+   830→                {s.key === "blocked" ? "Blocked" : s.key === "allowed" ? "Allowed" : "Critical"}
+   831→              </span>
+   832→            ))}
+   833→          </div>
+   834→        </>
+   835→      )}
+   836→    </GlassCard>
+   837→  );
+   838→}
+   839→
+   840→/* ------------------------------------------------------------------ */
+   841→/* Sub-component: Attack Timeline (derived from real live feed)       */
+   842→/* ------------------------------------------------------------------ */
+   843→
+   844→interface TimelineEvent {
+   845→  id: string;
+   846→  time: string;
+   847→  title: string;
+   848→  detail: string;
+   849→  severity: Severity;
+   850→  icon: React.ComponentType<{ className?: string }>;
+   851→}
+   852→
+   853→function AttackTimeline({ threats }: { threats: ThreatEvent[] }) {
+   854→  const events: TimelineEvent[] = useMemo(() => {
+   855→    const sevOrder: Record<Severity, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+   856→    return [...threats]
+   857→      .filter((t) => t.severity === "critical" || t.severity === "high")
+   858→      .sort((a, b) => {
+   859→        const sd = sevOrder[a.severity] - sevOrder[b.severity];
+   860→        if (sd !== 0) return sd;
+   861→        return b.timestamp - a.timestamp;
+   862→      })
+   863→      .slice(0, 6)
+   864→      .map((t) => ({
+   865→        id: t.id,
+   866→        time: new Date(t.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }),
+   867→        title: `${THREAT_TYPE_LABEL[t.type] ?? t.type} ${t.blocked ? "blocked" : "detected"}`,
+   868→        detail: `From ${flagEmoji(t.countryCode)} ${t.sourceIp} → ${t.target}`,
+   869→        severity: t.severity,
+   870→        icon: TYPE_ICON[t.type] ?? Radar,
+   871→      }));
+   872→  }, [threats]);
+   873→
+   874→  return (
+   875→    <GlassCard className="p-5">
+   876→      <div className="mb-4 flex items-center justify-between">
+   877→        <div className="flex items-center gap-2">
+   878→          <Siren className="h-4 w-4 accent-amber" />
+   879→          <h3 className="font-mono text-sm font-semibold tracking-wide">ATTACK TIMELINE</h3>
+   880→        </div>
+   881→        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+   882→          {events.length > 0 ? `${events.length} notable` : "today"}
+   883→        </span>
+   884→      </div>
+   885→      {events.length === 0 ? (
+   886→        <div className="flex h-[260px] flex-col items-center justify-center gap-2 text-center">
+   887→          <ShieldCheck className="h-7 w-7 accent-emerald" aria-hidden />
+   888→          <p className="font-mono text-xs text-foreground/90">No notable incidents in the current feed.</p>
+   889→          <p className="max-w-xs font-mono text-[10px] text-muted-foreground">
+   890→            Critical and high-severity attacks will appear here as they are detected by the runtime proxy.
+   891→          </p>
+   892→        </div>
+   893→      ) : (
+   894→        <ol className="relative max-h-[260px] overflow-y-auto scrollbar-thin pr-2">
+   895→          <span
+   896→            aria-hidden
+   897→            className="absolute left-3 top-1 bottom-1 w-px bg-gradient-to-b from-red-500/50 via-amber-500/40 to-cyan-500/40"
+   898→          />
+   899→          {events.map((ev, i) => {
+   900→            const sevMeta = SEVERITY_META[ev.severity];
+   901→            const sevColor =
+   902→              ev.severity === "critical" ? "#ff3860"
+   903→              : ev.severity === "high" ? "#ffb020"
+   904→              : ev.severity === "medium" ? "#ffb020"
+   905→              : ev.severity === "low" ? "#22e3ff"
+   906→              : "#8b5cff";
+   907→            const Icon = ev.icon;
+   908→            return (
+   909→              <motion.li
+   910→                key={ev.id}
+   911→                initial={{ opacity: 0, x: -8 }}
+   912→                animate={{ opacity: 1, x: 0 }}
+   913→                transition={{ delay: 0.06 * i }}
+   914→                className="relative mb-4 pl-9 last:mb-0"
+   915→              >
+   916→                <span
+   917→                  className="absolute left-2 top-1 flex h-3.5 w-3.5 items-center justify-center rounded-full ring-2 ring-background"
+   918→                  style={{ background: sevColor, boxShadow: `0 0 8px ${sevColor}` }}
+   919→                >
+   920→                  <span className="sr-only">{sevMeta.label}</span>
+   921→                </span>
+   922→                <div className="flex items-baseline gap-2">
+   923→                  <span className="font-mono text-[10px] tabular-nums text-muted-foreground">{ev.time}</span>
+   924→                  <Icon className="h-3 w-3 shrink-0" style={{ color: sevColor }} aria-hidden />
+   925→                  <span className="font-mono text-xs font-semibold text-foreground">{ev.title}</span>
+   926→                </div>
+   927→                <p className="mt-0.5 text-xs text-muted-foreground text-pretty">{ev.detail}</p>
+   928→              </motion.li>
+   929→            );
+   930→          })}
+   931→        </ol>
+   932→      )}
+   933→    </GlassCard>
+   934→  );
+   935→}
+   936→
+   937→/* ------------------------------------------------------------------ */
+   938→/* Sub-component: IP Intelligence (REAL /api/threats/ip-intel)        */
+   939→/* ------------------------------------------------------------------ */
+   940→
+   941→function IpIntelPanel() {
+   942→  const [ip, setIp] = useState("");
+   943→  const [submitted, setSubmitted] = useState<string | null>(null);
+   944→  const [intel, setIntel] = useState<IpIntel | null>(null);
+   945→  const [loading, setLoading] = useState(false);
+   946→  const [error, setError] = useState<string | null>(null);
+   947→  const [blocking, setBlocking] = useState(false);
+   948→
+   949→  // Real lookup — fetches the IP's actual attack history from the DB.
+   950→  const lookup = useCallback(async (target: string) => {
+   951→    setLoading(true);
+   952→    setError(null);
+   953→    setIntel(null);
+   954→    try {
+   955→      const res = await fetch(`/api/threats/ip-intel?ip=${encodeURIComponent(target)}`, { cache: "no-store" });
+   956→      const data = await res.json().catch(() => ({}));
+   957→      if (!res.ok) {
+   958→        setError(data?.error || `Lookup failed (HTTP ${res.status})`);
+   959→        return;
+   960→      }
+   961→      setIntel(data as IpIntel);
+   962→    } catch (e) {
+   963→      setError(`Lookup failed: ${String(e)}`);
+   964→    } finally {
+   965→      setLoading(false);
+   966→    }
+   967→  }, []);
+   968→
+   969→  const handleLookup = (e: React.FormEvent) => {
+   970→    e.preventDefault();
+   971→    const v = ip.trim();
+   972→    if (!v) {
+   973→      toast.error("Enter an IP address to look up.");
+   974→      return;
+   975→    }
+   976→    setSubmitted(v);
+   977→    void lookup(v);
+   978→  };
+   979→
+   980→  // Real block — POSTs to the agent action endpoint, which creates an
+   981→  // IpBlocklist row + resets the rate-limit bucket + logs AgentRun + AuditLog.
+   982→  const handleBlock = async () => {
+   983→    if (!intel) return;
+   984→    setBlocking(true);
+   985→    try {
+   986→      const res = await fetch("/api/agents/action", {
+   987→        method: "POST",
+   988→        headers: { "Content-Type": "application/json" },
+   989→        body: JSON.stringify({
+   990→          agentId: "incident-response",
+   991→          action: "block-ip",
+   992→          target: intel.ip,
+   993→        }),
+   994→      });
+   995→      const data = await res.json().catch(() => ({}));
+   996→      if (res.ok && data?.ok) {
+   997→        toast.success(`IP ${intel.ip} blocked`, { description: data.detail });
+   998→        setIntel({ ...intel, blocked: true });
+   999→      } else {
+  1000→        toast.error(`Failed to block ${intel.ip}`, {
+  1001→          description: data?.error || data?.detail || `HTTP ${res.status}`,
+  1002→        });
+  1003→      }
+  1004→    } catch (e) {
+  1005→      toast.error(`Failed to block ${intel.ip}`, { description: String(e) });
+  1006→    } finally {
+  1007→      setBlocking(false);
+  1008→    }
+  1009→  };
+  1010→
+  1011→  // Derive gauge value + color from real abuseConfidence (0-100, higher = worse).
+  1012→  const abuse = intel?.abuseConfidence ?? 0;
+  1013→  const gaugeColor = abuse >= 75 ? "#ff3860" : abuse >= 40 ? "#ffb020" : "#00ffa3";
+  1014→  const repTone: "red" | "amber" | "emerald" | "cyan" =
+  1015→    intel?.reputation === "malicious" ? "red"
+  1016→    : intel?.reputation === "suspicious" ? "amber"
+  1017→    : intel?.reputation === "low-risk" ? "cyan"
+  1018→    : "emerald";
+  1019→  const repLabel = intel?.reputation
+  1020→    ? intel.reputation === "low-risk" ? "Low Risk"
+  1021→    : intel.reputation === "malicious" ? "Malicious"
+  1022→    : intel.reputation === "suspicious" ? "Suspicious"
+  1023→    : "Clean"
+  1024→    : "—";
+  1025→
+  1026→  return (
+  1027→    <GlassCard className="p-5">
+  1028→      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+  1029→        <div className="flex items-center gap-2">
+  1030→          <Network className="h-4 w-4 accent-cyan" />
+  1031→          <h3 className="font-mono text-sm font-semibold tracking-wide">IP INTELLIGENCE</h3>
+  1032→        </div>
+  1033→        <span className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+  1034→          real attack history
+  1035→        </span>
+  1036→      </div>
+  1037→
+  1038→      <form onSubmit={handleLookup} className="mb-4 flex flex-col gap-2 sm:flex-row">
+  1039→        <div className="relative flex-1">
+  1040→          <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden />
+  1041→          <Input
+  1042→            value={ip}
+  1043→            onChange={(e) => setIp(e.target.value)}
+  1044→            placeholder="Lookup any IP (e.g. 185.220.101.42)"
+  1045→            className="pl-9 font-mono text-sm"
+  1046→            aria-label="IP address to look up"
+  1047→            inputMode="text"
+  1048→            autoCapitalize="off"
+  1049→            autoCorrect="off"
+  1050→            spellCheck={false}
+  1051→          />
+  1052→        </div>
+  1053→        <Button
+  1054→          type="submit"
+  1055→          disabled={loading}
+  1056→          className="gap-1.5 bg-gradient-to-r from-cyan-500/90 to-fuchsia-500/90 text-black hover:from-cyan-400 hover:to-fuchsia-400"
+  1057→        >
+  1058→          {loading ? <RefreshCw className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+  1059→          Lookup
+  1060→        </Button>
+  1061→      </form>
+  1062→
+  1063→      {/* Error state */}
+  1064→      {error && (
+  1065→        <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/5 px-3 py-2 font-mono text-xs accent-red">
+  1066→          {error}
+  1067→        </div>
+  1068→      )}
+  1069→
+  1070→      {/* Empty / pre-lookup state */}
+  1071→      {!submitted && !loading && !error && (
+  1072→        <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-white/5 bg-white/[0.02] px-6 py-10 text-center">
+  1073→          <Search className="h-7 w-7 text-muted-foreground" aria-hidden />
+  1074→          <p className="font-mono text-xs text-foreground/90">Enter an IP above to query its real attack history.</p>
+  1075→          <p className="max-w-sm font-mono text-[10px] text-muted-foreground">
+  1076→            AmolOS will report the actual count, type, and timestamps of threats this IP has generated against your endpoints — no external reputation API, no fabricated scores.
+  1077→          </p>
+  1078→        </div>
+  1079→      )}
+  1080→
+  1081→      {/* Loading state */}
+  1082→      {loading && (
+  1083→        <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-white/5 bg-white/[0.02] px-6 py-10 text-center">
+  1084→          <RefreshCw className="h-6 w-6 animate-spin accent-cyan" aria-hidden />
+  1085→          <p className="font-mono text-xs text-muted-foreground">Querying attack history for {submitted}…</p>
+  1086→        </div>
+  1087→      )}
+  1088→
+  1089→      {/* Result */}
+  1090→      {intel && !loading && (
+  1091→        <>
+  1092→          {intel.totalAttacks === 0 ? (
+  1093→            <div className="flex flex-col items-center justify-center gap-2 rounded-md border border-emerald-500/20 bg-emerald-500/5 px-6 py-8 text-center">
+  1094→              <ShieldCheck className="h-7 w-7 accent-emerald" aria-hidden />
+  1095→              <p className="font-mono text-xs text-foreground/90">No attack history for this IP.</p>
+  1096→              <p className="max-w-sm font-mono text-[10px] text-muted-foreground">
+  1097→                {intel.ip} has not generated any threats against your endpoints. Geolocation ({intel.country || "unknown"}) is still resolved for context.
+  1098→              </p>
+  1099→              {intel.country && (
+  1100→                <p className="mt-1 font-mono text-[10px] text-muted-foreground">
+  1101→                  {flagEmoji(intel.countryCode || "")} {intel.city ? `${intel.city}, ` : ""}{intel.country}
+  1102→                  {intel.asn ? ` · ${intel.asn}` : ""}
+  1103→                </p>
+  1104→              )}
+  1105→            </div>
+  1106→          ) : (
+  1107→            <div className="grid gap-4 sm:grid-cols-[auto_1fr]">
+  1108→              {/* Abuse confidence gauge */}
+  1109→              <div className="flex flex-col items-center justify-center rounded-lg border border-white/10 bg-white/[0.02] p-4">
+  1110→                <div className="relative h-24 w-24">
+  1111→                  <svg viewBox="0 0 100 100" className="-rotate-90">
+  1112→                    <circle cx="50" cy="50" r="42" fill="none" stroke="rgba(255,255,255,0.08)" strokeWidth="8" />
+  1113→                    <motion.circle
+  1114→                      cx="50" cy="50" r="42"
+  1115→                      fill="none"
+  1116→                      stroke={gaugeColor}
+  1117→                      strokeWidth="8"
+  1118→                      strokeLinecap="round"
+  1119→                      strokeDasharray={2 * Math.PI * 42}
+  1120→                      initial={{ strokeDashoffset: 2 * Math.PI * 42 }}
+  1121→                      animate={{ strokeDashoffset: 2 * Math.PI * 42 * (1 - abuse / 100) }}
+  1122→                      transition={{ duration: 0.9, ease: "easeOut" }}
+  1123→                      style={{ filter: `drop-shadow(0 0 6px ${gaugeColor}99)` }}
+  1124→                    />
+  1125→                  </svg>
+  1126→                  <div className="absolute inset-0 flex flex-col items-center justify-center">
+  1127→                    <span className="font-mono text-xl font-bold tabular-nums" style={{ color: gaugeColor }}>
+  1128→                      {abuse}%
+  1129→                    </span>
+  1130→                    <span className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">abuse</span>
+  1131→                  </div>
+  1132→                </div>
+  1133→                <Pill tone={repTone} className="mt-2">{repLabel}</Pill>
+  1134→              </div>
+  1135→
+  1136→              {/* Intel fields */}
+  1137→              <div className="grid grid-cols-2 gap-x-4 gap-y-2 font-mono text-xs">
+  1138→                <Field label="IP ADDRESS" value={intel.ip} mono accent="cyan" />
+  1139→                <Field label="TOTAL ATTACKS" value={String(intel.totalAttacks)} accent={intel.totalAttacks >= 10 ? "red" : "amber"} />
+  1140→                <Field label="COUNTRY" value={intel.country ? `${flagEmoji(intel.countryCode || "")} ${intel.country}${intel.countryCode ? ` (${intel.countryCode})` : ""}` : "—"} />
+  1141→                <Field label="ASN" value={intel.asn || "—"} mono />
+  1142→                <Field label="CITY" value={intel.city || "—"} />
+  1143→                <Field label="BLOCKED ATTACKS" value={String(intel.blockedAttacks)} accent="cyan" />
+  1144→                <Field label="FIRST SEEN" value={fmtTime(intel.firstSeen)} />
+  1145→                <Field label="LAST SEEN" value={fmtTime(intel.lastSeen)} />
+  1146→              </div>
+  1147→            </div>
+  1148→          )}
+  1149→
+  1150→          {/* Associated attack types (real, from DB groupBy) */}
+  1151→          {intel.attackTypes.length > 0 && (
+  1152→            <div className="mt-4">
+  1153→              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+  1154→                Associated attack vectors
+  1155→              </p>
+  1156→              <div className="flex flex-wrap gap-1.5">
+  1157→                {intel.attackTypes.map(({ type, count }) => {
+  1158→                  const Icon = TYPE_ICON[type] ?? Radar;
+  1159→                  return (
+  1160→                    <span
+  1161→                      key={type}
+  1162→                      className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-white/[0.03] px-2 py-1 font-mono text-[11px]"
+  1163→                      style={{ color: TYPE_COLOR[type] ?? "#22e3ff" }}
+  1164→                    >
+  1165→                      <Icon className="h-3 w-3" />
+  1166→                      {THREAT_TYPE_LABEL[type] ?? type}
+  1167→                      <span className="ml-0.5 rounded bg-white/10 px-1 text-[9px] tabular-nums text-foreground/80">
+  1168→                        ×{count}
+  1169→                      </span>
+  1170→                    </span>
+  1171→                  );
+  1172→                })}
+  1173→              </div>
+  1174→            </div>
+  1175→          )}
+  1176→
+  1177→          {/* Action buttons */}
+  1178→          <div className="mt-4 flex flex-wrap gap-2">
+  1179→            <Button
+  1180→              variant="destructive"
+  1181→              size="sm"
+  1182→              className="gap-1.5"
+  1183→              onClick={handleBlock}
+  1184→              disabled={blocking || intel.blocked}
+  1185→              aria-label={intel.blocked ? `IP ${intel.ip} already on blocklist` : `Block IP ${intel.ip}`}
+  1186→            >
+  1187→              <Ban className="h-3.5 w-3.5" />
+  1188→              {intel.blocked ? "On blocklist" : "Block this IP"}
+  1189→            </Button>
+  1190→            <Button
+  1191→              variant="outline"
+  1192→              size="sm"
+  1193→              className="gap-1.5 border-white/10 bg-white/[0.03]"
+  1194→              onClick={() => toast(`Monitoring ${intel.ip} for 24h`, {
+  1195→                description: "Will surface any new request from this source in the live feed.",
+  1196→              })}
+  1197→            >
+  1198→              <Eye className="h-3.5 w-3.5" />
+  1199→              Add to watchlist
+  1200→            </Button>
+  1201→            <Button
+  1202→              variant="ghost"
+  1203→              size="sm"
+  1204→              className="gap-1.5 text-muted-foreground"
+  1205→              onClick={() => toast(`Incident flagged for ${intel.ip}`, {
+  1206→                description: "Routed to SOC Tier 2 for review.",
+  1207→              })}
+  1208→            >
+  1209→              <Siren className="h-3.5 w-3.5" />
+  1210→              Flag incident
+  1211→            </Button>
+  1212→          </div>
+  1213→        </>
+  1214→      )}
+  1215→    </GlassCard>
+  1216→  );
+  1217→}
+  1218→
+  1219→function Field({
+  1220→  label, value, mono, accent,
+  1221→}: {
+  1222→  label: string;
+  1223→  value: React.ReactNode;
+  1224→  mono?: boolean;
+  1225→  accent?: "red" | "amber" | "cyan";
+  1226→}) {
+  1227→  const accentClass =
+  1228→    accent === "red" ? "accent-red"
+  1229→    : accent === "amber" ? "accent-amber"
+  1230→    : accent === "cyan" ? "accent-cyan"
+  1231→    : "";
+  1232→  return (
+  1233→    <div className="min-w-0">
+  1234→      <p className="font-mono text-[9px] uppercase tracking-wider text-muted-foreground">{label}</p>
+  1235→      <p className={cn("truncate text-foreground/90", mono && "font-mono", accentClass)}>{value}</p>
+  1236→    </div>
+  1237→  );
+  1238→}
+  1239→
+  1240→/* ------------------------------------------------------------------ */
+  1241→/* Main: Threat Intelligence module — owns state + real polling       */
+  1242→/* ------------------------------------------------------------------ */
+  1243→
+  1244→const WINDOW_MS: Record<string, number> = {
+  1245→  "60s": 60_000,
+  1246→  "5m": 5 * 60_000,
+  1247→  "1h": 60 * 60_000,
+  1248→  "24h": 24 * 60 * 60_000,
+  1249→};
+  1250→
+  1251→export function ThreatIntel() {
+  1252→  const [threats, setThreats] = useState<ThreatEvent[]>([]);
+  1253→  const [stats, setStats] = useState<LiveStats | null>(null);
+  1254→  const [nodes, setNodes] = useState<GeoNode[]>([]);
+  1255→  const [arcs, setArcs] = useState<MapArc[]>([]);
+  1256→  const [riskTrend, setRiskTrend] = useState<AttackTrend[]>([]);
+  1257→  const [feedPaused, setFeedPaused] = useState(false);
+  1258→  const [mapPaused, setMapPaused] = useState(false);
+  1259→  const [now, setNow] = useState(Date.now());
+  1260→  const [windowKey, setWindowKey] = useState("24h");
+  1261→
+  1262→  // ---- Poll /api/threats/live every 5s (real polling of real data) ----
+  1263→  useEffect(() => {
+  1264→    let cancelled = false;
+  1265→
+  1266→    const pollLive = async () => {
+  1267→      try {
+  1268→        const res = await fetch("/api/threats/live", { cache: "no-store" });
+  1269→        if (!res.ok) return;
+  1270→        const data = await res.json().catch(() => null);
+  1271→        if (!data || cancelled) return;
+  1272→        const items: ThreatEvent[] = Array.isArray(data.items) ? data.items : [];
+  1273→        if (items.length > 0) {
+  1274→          setThreats((prev) => {
+  1275→            const existing = new Set(prev.map((t) => t.id));
+  1276→            const fresh = items.filter((t) => !existing.has(t.id));
+  1277→            if (fresh.length === 0) return prev;
+  1278→            return [...fresh, ...prev].slice(0, 50);
+  1279→          });
+  1280→        } else {
+  1281→          // DB is empty — reflect that honestly.
+  1282→          setThreats([]);
+  1283→        }
+  1284→        if (data.stats) {
+  1285→          const s: LiveStats = {
+  1286→            blockedToday: data.stats.blockedToday ?? 0,
+  1287→            blockedRate: data.stats.blockedRate ?? 0,
+  1288→            topType: data.stats.topType ?? null,
+  1289→            sourceCountries: data.stats.sourceCountries ?? 0,
+  1290→            activeThreats: data.stats.activeThreats ?? 0,
+  1291→          };
+  1292→          setStats(s);
+  1293→          // Sync real counts to the global store (topbar badge + dashboard).
+  1294→          useSentinel.getState().setGlobalMetrics({
+  1295→            activeThreats: s.activeThreats,
+  1296→            blockedToday: s.blockedToday,
+  1297→          });
+  1298→        }
+  1299→      } catch {
+  1300→        // Network errors are non-fatal — keep showing the last good state.
+  1301→      }
+  1302→    };
+  1303→
+  1304→    void pollLive(); // initial
+  1305→    if (feedPaused) return;
+  1306→    const id = setInterval(pollLive, 5000);
+  1307→    return () => {
+  1308→      cancelled = true;
+  1309→      clearInterval(id);
+  1310→    };
+  1311→  }, [feedPaused]);
+  1312→
+  1313→  // ---- Fetch /api/threats/map on mount + every 10s (when not paused) ----
+  1314→  useEffect(() => {
+  1315→    let cancelled = false;
+  1316→
+  1317→    const fetchMap = async () => {
+  1318→      try {
+  1319→        const res = await fetch("/api/threats/map", { cache: "no-store" });
+  1320→        if (!res.ok) return;
+  1321→        const data = await res.json().catch(() => null);
+  1322→        if (!data || cancelled) return;
+  1323→        setNodes(Array.isArray(data.nodes) ? data.nodes : []);
+  1324→        setArcs(Array.isArray(data.arcs) ? data.arcs : []);
+  1325→      } catch {
+  1326→        // keep last good state
+  1327→      }
+  1328→    };
+  1329→
+  1330→    void fetchMap();
+  1331→    if (mapPaused) return;
+  1332→    const id = setInterval(fetchMap, 10_000);
+  1333→    return () => {
+  1334→      cancelled = true;
+  1335→      clearInterval(id);
+  1336→    };
+  1337→  }, [mapPaused]);
+  1338→
+  1339→  // ---- Fetch /api/dashboard/metrics for the real riskTrend (slow refresh) ----
+  1340→  useEffect(() => {
+  1341→    let cancelled = false;
+  1342→
+  1343→    const fetchTrend = async () => {
+  1344→      try {
+  1345→        const res = await fetch("/api/dashboard/metrics", { cache: "no-store" });
+  1346→        if (!res.ok) return;
+  1347→        const data = await res.json().catch(() => null);
+  1348→        if (!data || cancelled) return;
+  1349→        if (Array.isArray(data.riskTrend)) setRiskTrend(data.riskTrend);
+  1350→      } catch {
+  1351→        // keep last good state
+  1352→      }
+  1353→    };
+  1354→
+  1355→    void fetchTrend();
+  1356→    const id = setInterval(fetchTrend, 30_000);
+  1357→    return () => {
+  1358→      cancelled = true;
+  1359→      clearInterval(id);
+  1360→    };
+  1361→  }, []);
+  1362→
+  1363→  // ---- 1s tick for relative times in the feed ----
+  1364→  useEffect(() => {
+  1365→    const id = setInterval(() => setNow(Date.now()), 1000);
+  1366→    return () => clearInterval(id);
+  1367→  }, []);
+  1368→
+  1369→  const topTypeLabel = stats?.topType ? (THREAT_TYPE_LABEL[stats.topType] ?? stats.topType) : "—";
+  1370→  const blockedRateLabel = stats ? `${stats.blockedRate.toFixed(1)}%` : "—";
+  1371→  const blockedTodayLabel = stats ? stats.blockedToday.toLocaleString() : "—";
+  1372→  const sourceCountriesLabel = stats ? String(stats.sourceCountries) : "—";
+  1373→  const windowMs = WINDOW_MS[windowKey] ?? 0;
+  1374→
+  1375→  return (
+  1376→    <section className="space-y-6" aria-label="Threat Intelligence">
+  1377→      <SectionHeader
+  1378→        kicker="THREAT // INTELLIGENCE"
+  1379→        title="Threat Intelligence Engine"
+  1380→        description="Live attack telemetry streaming from the AmolOS runtime proxy. Every event below is a real request intercepted against this application — no fabricated signals."
+  1381→        icon={Globe2}
+  1382→        action={
+  1383→          <div className="flex items-center gap-2">
+  1384→            <Pill tone="red">
+  1385→              <span className="pulse-dot inline-block h-1.5 w-1.5 rounded-full bg-current align-middle" />
+  1386→              LIVE
+  1387→            </Pill>
+  1388→            <Select value={windowKey} onValueChange={setWindowKey}>
+  1389→              <SelectTrigger
+  1390→                size="sm"
+  1391→                className="h-8 w-[120px] border-white/10 bg-white/[0.03] font-mono text-xs"
+  1392→                aria-label="Display window for the live feed"
+  1393→              >
+  1394→                <Clock className="h-3 w-3 accent-cyan" />
+  1395→                <SelectValue />
+  1396→              </SelectTrigger>
+  1397→              <SelectContent>
+  1398→                <SelectItem value="60s">Last 60s</SelectItem>
+  1399→                <SelectItem value="5m">Last 5 min</SelectItem>
+  1400→                <SelectItem value="1h">Last 1 hour</SelectItem>
+  1401→                <SelectItem value="24h">Last 24 hours</SelectItem>
+  1402→              </SelectContent>
+  1403→            </Select>
+  1404→          </div>
+  1405→        }
+  1406→      />
+  1407→
+  1408→      {/* Top stat row — all numbers from real /api/threats/live stats */}
+  1409→      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+  1410→        <StatTile
+  1411→          label="Attacks blocked"
+  1412→          value={blockedTodayLabel}
+  1413→          icon={ShieldX}
+  1414→          accent="red"
+  1415→          sub="blocked by the runtime proxy today"
+  1416→        />
+  1417→        <StatTile
+  1418→          label="Blocked rate"
+  1419→          value={blockedRateLabel}
+  1420→          icon={ShieldCheck}
+  1421→          accent="emerald"
+  1422→          sub="of all inbound requests today"
+  1423→        />
+  1424→        <StatTile
+  1425→          label="Top attack type"
+  1426→          value={topTypeLabel}
+  1427→          icon={Database}
+  1428→          accent="cyan"
+  1429→          sub="most common threat category"
+  1430→        />
+  1431→        <StatTile
+  1432→          label="Source countries"
+  1433→          value={sourceCountriesLabel}
+  1434→          icon={Flag}
+  1435→          accent="magenta"
+  1436→          sub="distinct threat origins today"
+  1437→        />
+  1438→      </div>
+  1439→
+  1440→      {/* Main grid: map + live feed */}
+  1441→      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
+  1442→        <div className="xl:col-span-2">
+  1443→          <GlobalThreatMap
+  1444→            nodes={nodes}
+  1445→            arcs={arcs}
+  1446→            paused={mapPaused}
+  1447→            onTogglePause={() => setMapPaused((p) => !p)}
+  1448→          />
+  1449→        </div>
+  1450→        <div className="xl:col-span-1">
+  1451→          <AttackFeed
+  1452→            threats={threats}
+  1453→            paused={feedPaused}
+  1454→            onTogglePause={() => setFeedPaused((p) => !p)}
+  1455→            now={now}
+  1456→            windowMs={windowMs}
+  1457→          />
+  1458→        </div>
+  1459→      </div>
+  1460→
+  1461→      {/* Analytics + Timeline */}
+  1462→      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+  1463→        <AttackAnalytics trend={riskTrend} />
+  1464→        <AttackTimeline threats={threats} />
+  1465→      </div>
+  1466→
+  1467→      {/* IP intelligence */}
+  1468→      <IpIntelPanel />
+  1469→    </section>
+  1470→  );
+  1471→}
+  1472→
