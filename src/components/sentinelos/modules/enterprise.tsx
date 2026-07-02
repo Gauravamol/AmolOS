@@ -638,7 +638,7 @@ function IdentityTab({ me }: { me: MeResponse | null }) {
   return (
     <TabPanel>
       <div className="space-y-4">
-        <GlassCard elevation={3} hover={false} className="p-6 sm:p-8">
+        <GlassCard elevation={3} hover={false} className="p-6 sm:p-8" orbs="trust">
           <div className="flex flex-col items-start gap-6 sm:flex-row sm:items-center">
             {/* 3D solid-surface avatar */}
             <div className="solid-surface flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-xl font-semibold tracking-tight">
@@ -989,6 +989,7 @@ function OrganizationsTab({ me }: { me: MeResponse | null }) {
                 <GlassCard
                   elevation={2}
                   shadow={o.isMember ? "blue" : undefined}
+                  orbs="aurora"
                   className="h-full p-5"
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1153,6 +1154,15 @@ function RolesTab({ me }: { me: MeResponse | null }) {
                     <GlassCard
                       elevation={roleElevation(r.weight)}
                       hover={false}
+                      orbs={
+                        r.weight >= 90
+                          ? "sunset"
+                          : r.weight >= 60
+                            ? "aurora"
+                            : r.weight >= 40
+                              ? "cool"
+                              : "mint"
+                      }
                       className="overflow-hidden p-0"
                     >
                       <button
@@ -1323,7 +1333,7 @@ function RolesTab({ me }: { me: MeResponse | null }) {
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.42, delay: Math.min(i * 0.05, 0.3), ease: EASE }}
                 >
-                  <GlassCard elevation={1} className="h-full p-5">
+                  <GlassCard elevation={1} orbs="cool" className="h-full p-5">
                     <div className="flex items-start justify-between">
                       <div className="space-y-2">
                         <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">

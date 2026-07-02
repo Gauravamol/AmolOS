@@ -1,0 +1,1146 @@
+     1→     1→"use client";
+     2→     2→
+     3→     3→import { useCallback, useEffect, useRef, useState } from "react";
+     4→     4→import { motion } from "framer-motion";
+     5→     5→import {
+     6→     6→  Area,
+     7→     7→  AreaChart,
+     8→     8→  Bar,
+     9→     9→  BarChart,
+    10→    10→  CartesianGrid,
+    11→    11→  Cell,
+    12→    12→  LabelList,
+    13→    13→  ResponsiveContainer,
+    14→    14→  Tooltip,
+    15→    15→  XAxis,
+    16→    16→  YAxis,
+    17→    17→} from "recharts";
+    18→    18→import {
+    19→    19→  ShieldCheck,
+    20→    20→  ShieldAlert,
+    21→    21→  Bug,
+    22→    22→  CheckCircle2,
+    23→    23→  Activity,
+    24→    24→  Play,
+    25→    25→  Cpu,
+    26→    26→  Layers,
+    27→    27→  RefreshCw,
+    28→    28→  ArrowRight,
+    29→    29→  Package,
+    30→    30→  AlertCircle,
+    31→    31→  Scale,
+    32→    32→} from "lucide-react";
+    33→    33→import {
+    34→    34→  GlassCard,
+    35→    35→  SectionHeader,
+    36→    36→  StatTile,
+    37→    37→  SeverityBadge,
+    38→    38→  ScoreGauge,
+    39→    39→  Pill,
+    40→    40→  StatusDot,
+    41→    41→  GlassButton,
+    42→    42→} from "@/components/sentinelos/shared";
+    43→    43→import { AGENTS, COMPLIANCE_FRAMEWORKS } from "@/lib/sentinelos/data";
+    44→    44→import type {
+    45→    45→  AttackTrend,
+    46→    46→  ComplianceFramework,
+    47→    47→  Dependency,
+    48→    48→  SecurityAgent,
+    49→    49→  Severity,
+    50→    50→} from "@/lib/sentinelos/types";
+    51→    51→import { useSentinel } from "@/lib/sentinelos/store";
+    52→    52→import { cn } from "@/lib/utils";
+    53→    53→import { toast } from "sonner";
+    54→    54→
+    55→    55→/* ------------------------------------------------------------------ */
+    56→    56→/* Liquid Glass palette — 90% monochrome, sparing accents             */
+    57→    57→/* ------------------------------------------------------------------ */
+    58→    58→
+    59→    59→// Monochrome chart gradients (white/graphite) — the primary surface.
+    60→    60→const INK_SOFT = "rgba(255,255,255,0.55)"; // primary line (blocked)
+    61→    61→const INK_MUTED = "rgba(255,255,255,0.22)"; // secondary line (allowed)
+    62→    62→// Critical uses a sparing red accent — the only non-monochrome series.
+    63→    63→const ACC_RED = "#ff453a";
+    64→    64→const ACC_MINT = "#30d158";
+    65→    65→const ACC_ORANGE = "#ff9f0a";
+    66→    66→
+    67→    67→// Map a SecurityAgent.id to a soft accent for the avatar ring (NOT neon).
+    68→    68→// Each is one of the 5 design-system accents, kept very low-saturation.
+    69→    69→const AGENT_ACCENT: Record<string, string> = {
+    70→    70→  "threat-hunter": "#30d158", // mint
+    71→    71→  "patch-generator": "#bf5af2", // purple
+    72→    72→  "dependency-monitor": "#0a84ff", // blue
+    73→    73→  "compliance-auditor": "#ff9f0a", // orange
+    74→    74→  "incident-response": "#ff453a", // red
+    75→    75→};
+    76→    76→
+    77→    77→function scoreAccent(s: number): string {
+    78→    78→  if (s >= 85) return ACC_MINT;
+    79→    79→  if (s >= 70) return ACC_ORANGE;
+    80→    80→  return ACC_RED;
+    81→    81→}
+    82→    82→
+    83→    83→function severityTone(s: Severity): "mint" | "blue" | "orange" | "red" | "default" {
+    84→    84→  switch (s) {
+    85→    85→    case "critical":
+    86→    86→      return "red";
+    87→    87→    case "high":
+    88→    88→      return "orange";
+    89→    89→    case "medium":
+    90→    90→      return "default";
+    91→    91→    case "low":
+    92→    92→      return "blue";
+    93→    93→    case "info":
+    94→    94→      return "default";
+    95→    95→    default:
+    96→    96→      return "default";
+    97→    97→  }
+    98→    98→}
+    99→    99→
+   100→   100→function fmtDay(iso: string): string {
+   101→   101→  try {
+   102→   102→    return new Date(iso).toLocaleDateString("en-US", {
+   103→   103→      weekday: "short",
+   104→   104→      day: "numeric",
+   105→   105→    });
+   106→   106→  } catch {
+   107→   107→    return iso;
+   108→   108→  }
+   109→   109→}
+   110→   110→
+   111→   111→/* ------------------------------------------------------------------ */
+   112→   112→/* API response contracts (UNCHANGED — preserved from previous module) */
+   113→   113→/* ------------------------------------------------------------------ */
+   114→   114→
+   115→   115→interface ScoreBreakdownItem {
+   116→   116→  label: string;
+   117→   117→  score: number;
+   118→   118→  weight: number;
+   119→   119→}
+   120→   120→interface VulnBySeverity {
+   121→   121→  critical: number;
+   122→   122→  high: number;
+   123→   123→  medium: number;
+   124→   124→  low: number;
+   125→   125→  info: number;
+   126→   126→}
+   127→   127→interface DepHealth {
+   128→   128→  score: number;
+   129→   129→  totalVulns: number;
+   130→   130→  critical: number;
+   131→   131→  high: number;
+   132→   132→}
+   133→   133→interface MetricsResponse {
+   134→   134→  securityScore: number;
+   135→   135→  posture: string;
+   136→   136→  activeThreats: number;
+   137→   137→  blockedToday: number;
+   138→   138→  blockedRate: number;
+   139→   139→  openVulns: number;
+   140→   140→  compliancePct: number;
+   141→   141→  scoreBreakdown: ScoreBreakdownItem[];
+   142→   142→  riskTrend: AttackTrend[];
+   143→   143→  vulnBySeverity: VulnBySeverity;
+   144→   144→  topType: string | null;
+   145→   145→  sourceCountries: number;
+   146→   146→  depHealth: DepHealth;
+   147→   147→}
+   148→   148→interface DepScanResponse {
+   149→   149→  dependencies: Dependency[];
+   150→   150→  totalVulns: number;
+   151→   151→  criticalCount: number;
+   152→   152→  highCount: number;
+   153→   153→  score: number;
+   154→   154→}
+   155→   155→interface AgentStatusResponse {
+   156→   156→  agents: SecurityAgent[];
+   157→   157→  error?: string;
+   158→   158→}
+   159→   159→
+   160→   160→/* ------------------------------------------------------------------ */
+   161→   161→/* Chart tooltip — soft glass, monochrome                             */
+   162→   162→/* ------------------------------------------------------------------ */
+   163→   163→interface TooltipEntry {
+   164→   164→  name?: string | number;
+   165→   165→  value?: number | string;
+   166→   166→  color?: string;
+   167→   167→}
+   168→   168→
+   169→   169→function ChartTooltip({
+   170→   170→  active,
+   171→   171→  payload,
+   172→   172→  label,
+   173→   173→}: {
+   174→   174→  active?: boolean;
+   175→   175→  payload?: TooltipEntry[];
+   176→   176→  label?: string | number;
+   177→   177→}) {
+   178→   178→  if (!active || !payload || payload.length === 0) return null;
+   179→   179→  return (
+   180→   180→    <div className="glass-strong rounded-xl px-3 py-2 text-xs">
+   181→   181→      {label !== undefined && label !== "" && (
+   182→   182→        <p className="mb-1.5 text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   183→   183→          {label}
+   184→   184→        </p>
+   185→   185→      )}
+   186→   186→      <div className="space-y-1">
+   187→   187→        {payload.map((p, i) => (
+   188→   188→          <div key={i} className="flex items-center gap-2">
+   189→   189→            <span
+   190→   190→              className="h-1.5 w-1.5 rounded-full"
+   191→   191→              style={{ background: p.color }}
+   192→   192→            />
+   193→   193→            <span className="text-muted-foreground capitalize">{p.name}</span>
+   194→   194→            <span className="ml-auto font-semibold tabular-nums">
+   195→   195→              {typeof p.value === "number" ? p.value.toLocaleString() : p.value}
+   196→   196→            </span>
+   197→   197→          </div>
+   198→   198→        ))}
+   199→   199→      </div>
+   200→   200→    </div>
+   201→   201→  );
+   202→   202→}
+   203→   203→
+   204→   204→/* ------------------------------------------------------------------ */
+   205→   205→/* Breakdown bar — thin, monochrome fill, accent on the number only   */
+   206→   206→/* ------------------------------------------------------------------ */
+   207→   207→function BreakdownBar({
+   208→   208→  label,
+   209→   209→  score,
+   210→   210→  delay,
+   211→   211→}: {
+   212→   212→  label: string;
+   213→   213→  score: number;
+   214→   214→  delay: number;
+   215→   215→}) {
+   216→   216→  const accent = scoreAccent(score);
+   217→   217→  return (
+   218→   218→    <div className="space-y-1.5">
+   219→   219→      <div className="flex items-center justify-between">
+   220→   220→        <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   221→   221→          {label}
+   222→   222→        </span>
+   223→   223→        <span
+   224→   224→          className="text-xs font-semibold tabular-nums"
+   225→   225→          style={{ color: accent }}
+   226→   226→        >
+   227→   227→          {score}
+   228→   228→        </span>
+   229→   229→      </div>
+   230→   230→      <div className="h-1 overflow-hidden rounded-full bg-white/[0.05]">
+   231→   231→        <motion.div
+   232→   232→          initial={{ width: 0 }}
+   233→   233→          animate={{ width: `${score}%` }}
+   234→   234→          transition={{ duration: 1, delay, ease: [0.16, 1, 0.3, 1] }}
+   235→   235→          className="h-full rounded-full bg-white/35"
+   236→   236→        />
+   237→   237→      </div>
+   238→   238→    </div>
+   239→   239→  );
+   240→   240→}
+   241→   241→
+   242→   242→/* ------------------------------------------------------------------ */
+   243→   243→/* Dependency vuln row — clean glass list row                         */
+   244→   244→/* ------------------------------------------------------------------ */
+   245→   245→function DepVulnRow({ d, index }: { d: Dependency; index: number }) {
+   246→   246→  return (
+   247→   247→    <motion.li
+   248→   248→      initial={{ opacity: 0, y: 6 }}
+   249→   249→      animate={{ opacity: 1, y: 0 }}
+   250→   250→      transition={{ duration: 0.3, delay: 0.04 * Math.min(index, 8), ease: [0.16, 1, 0.3, 1] }}
+   251→   251→      className="group flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 transition-colors hover:bg-white/[0.04]"
+   252→   252→    >
+   253→   253→      <SeverityBadge severity={d.severity} />
+   254→   254→      <div className="min-w-0 flex-1">
+   255→   255→        <p className="truncate text-sm font-medium">{d.name}</p>
+   256→   256→        <p className="truncate font-mono text-[11px] text-muted-foreground">
+   257→   257→          {d.version}
+   258→   258→          {d.outdated && d.latest !== d.version ? ` → ${d.latest}` : ""}
+   259→   259→        </p>
+   260→   260→      </div>
+   261→   261→      <div className="hidden shrink-0 items-center gap-2 sm:flex">
+   262→   262→        <span className="text-[11px] text-muted-foreground tabular-nums">
+   263→   263→          {d.vulns} {d.vulns === 1 ? "advisory" : "advisories"}
+   264→   264→        </span>
+   265→   265→        <Pill tone={d.outdated ? "orange" : "default"}>
+   266→   266→          {d.outdated ? "Outdated" : "Current"}
+   267→   267→        </Pill>
+   268→   268→      </div>
+   269→   269→      <Pill tone={d.outdated ? "orange" : "default"} className="shrink-0 sm:hidden">
+   270→   270→        {d.vulns}
+   271→   271→      </Pill>
+   272→   272→    </motion.li>
+   273→   273→  );
+   274→   274→}
+   275→   275→
+   276→   276→/* ------------------------------------------------------------------ */
+   277→   277→/* Empty state — minimal glass                                        */
+   278→   278→/* ------------------------------------------------------------------ */
+   279→   279→function EmptyState({
+   280→   280→  icon: Icon,
+   281→   281→  title,
+   282→   282→  detail,
+   283→   283→  accent = "mint",
+   284→   284→}: {
+   285→   285→  icon: React.ComponentType<{ className?: string }>;
+   286→   286→  title: string;
+   287→   287→  detail?: string;
+   288→   288→  accent?: "mint" | "blue" | "orange" | "red" | "purple";
+   289→   289→}) {
+   290→   290→  const accentClass = {
+   291→   291→    mint: "text-accent-mint",
+   292→   292→    blue: "text-accent-blue",
+   293→   293→    orange: "text-accent-orange",
+   294→   294→    red: "text-accent-red",
+   295→   295→    purple: "text-accent-purple",
+   296→   296→  }[accent];
+   297→   297→  return (
+   298→   298→    <div className="flex flex-col items-center justify-center gap-2.5 px-4 py-10 text-center">
+   299→   299→      <div className="rounded-2xl bg-white/[0.04] p-3 ring-1 ring-white/[0.06]">
+   300→   300→        <Icon className={cn("h-5 w-5", accentClass)} />
+   301→   301→      </div>
+   302→   302→      <p className="text-sm font-medium">{title}</p>
+   303→   303→      {detail && (
+   304→   304→        <p className="max-w-xs text-xs leading-relaxed text-muted-foreground text-pretty">
+   305→   305→          {detail}
+   306→   306→        </p>
+   307→   307→      )}
+   308→   308→    </div>
+   309→   309→  );
+   310→   310→}
+   311→   311→
+   312→   312→/* ------------------------------------------------------------------ */
+   313→   313→/* Compliance row — clean glass, Pill tone for status                 */
+   314→   314→/* ------------------------------------------------------------------ */
+   315→   315→function complianceTone(
+   316→   316→  s: ComplianceFramework["status"]
+   317→   317→): "mint" | "orange" | "red" {
+   318→   318→  if (s === "compliant") return "mint";
+   319→   319→  if (s === "warning") return "orange";
+   320→   320→  return "red";
+   321→   321→}
+   322→   322→
+   323→   323→function complianceAccent(s: ComplianceFramework["status"]): string {
+   324→   324→  if (s === "compliant") return ACC_MINT;
+   325→   325→  if (s === "warning") return ACC_ORANGE;
+   326→   326→  return ACC_RED;
+   327→   327→}
+   328→   328→
+   329→   329→function ComplianceRow({
+   330→   330→  f,
+   331→   331→  delay,
+   332→   332→}: {
+   333→   333→  f: ComplianceFramework;
+   334→   334→  delay: number;
+   335→   335→}) {
+   336→   336→  const pct = f.controls > 0 ? Math.round((f.passed / f.controls) * 100) : 0;
+   337→   337→  const accent = complianceAccent(f.status);
+   338→   338→  return (
+   339→   339→    <motion.div
+   340→   340→      initial={{ opacity: 0, y: 6 }}
+   341→   341→      animate={{ opacity: 1, y: 0 }}
+   342→   342→      transition={{ duration: 0.35, delay, ease: [0.16, 1, 0.3, 1] }}
+   343→   343→      className="space-y-2.5 rounded-xl p-3 ring-1 ring-white/[0.06] transition hover:ring-white/[0.1]"
+   344→   344→    >
+   345→   345→      <div className="flex items-center justify-between gap-2">
+   346→   346→        <div className="min-w-0">
+   347→   347→          <p className="truncate text-sm font-medium">{f.name}</p>
+   348→   348→          <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   349→   349→            {f.short}
+   350→   350→          </p>
+   351→   351→        </div>
+   352→   352→        <Pill tone={complianceTone(f.status)}>{f.status}</Pill>
+   353→   353→      </div>
+   354→   354→      <div className="flex items-center gap-3">
+   355→   355→        <div className="h-1 flex-1 overflow-hidden rounded-full bg-white/[0.05]">
+   356→   356→          <motion.div
+   357→   357→            initial={{ width: 0 }}
+   358→   358→            animate={{ width: `${pct}%` }}
+   359→   359→            transition={{
+   360→   360→              duration: 1,
+   361→   361→              delay: delay + 0.1,
+   362→   362→              ease: [0.16, 1, 0.3, 1],
+   363→   363→            }}
+   364→   364→            className="h-full rounded-full"
+   365→   365→            style={{ background: accent, opacity: 0.85 }}
+   366→   366→          />
+   367→   367→        </div>
+   368→   368→        <span className="text-xs tabular-nums text-muted-foreground">
+   369→   369→          {f.passed}/{f.controls}
+   370→   370→        </span>
+   371→   371→      </div>
+   372→   372→      <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+   373→   373→        <span className="tabular-nums">{pct}% passed</span>
+   374→   374→        <span>
+   375→   375→          next audit{" "}
+   376→   376→          <span className="text-foreground/80">{f.nextAudit}</span>
+   377→   377→        </span>
+   378→   378→      </div>
+   379→   379→    </motion.div>
+   380→   380→  );
+   381→   381→}
+   382→   382→
+   383→   383→/* ------------------------------------------------------------------ */
+   384→   384→/* Agent tile — minimal glass card                                    */
+   385→   385→/* ------------------------------------------------------------------ */
+   386→   386→function AgentTile({ agent, index }: { agent: SecurityAgent; index: number }) {
+   387→   387→  const accent = AGENT_ACCENT[agent.id] ?? "#30d158";
+   388→   388→  return (
+   389→   389→    <motion.div
+   390→   390→      initial={{ opacity: 0, y: 8 }}
+   391→   391→      animate={{ opacity: 1, y: 0 }}
+   392→   392→      transition={{ duration: 0.35, delay: 0.05 * index, ease: [0.16, 1, 0.3, 1] }}
+   393→   393→      className="relative overflow-hidden rounded-2xl bg-white/[0.025] p-4 ring-1 ring-white/[0.06] transition hover:bg-white/[0.04] hover:ring-white/[0.1]"
+   394→   394→    >
+   395→   395→      <div className="flex items-start gap-3">
+   396→   396→        {/* Avatar — soft white gradient with a single accent ring (NOT neon) */}
+   397→   397→        <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-white/90 to-white/50 text-[13px] font-bold text-black/80 ring-1 ring-white/20">
+   398→   398→          {agent.name[0]}
+   399→   399→          {/* Subtle accent dot at corner — agent identity, not neon */}
+   400→   400→          <span
+   401→   401→            className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[#0d0d10]"
+   402→   402→            style={{ backgroundColor: accent, opacity: 0.85 }}
+   403→   403→            aria-hidden
+   404→   404→          />
+   405→   405→        </div>
+   406→   406→        <div className="min-w-0 flex-1">
+   407→   407→          <div className="flex items-center gap-1.5">
+   408→   408→            <p className="truncate text-sm font-semibold">{agent.name}</p>
+   409→   409→            <StatusDot status={agent.status} />
+   410→   410→          </div>
+   411→   411→          <p className="truncate text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   412→   412→            {agent.role}
+   413→   413→          </p>
+   414→   414→        </div>
+   415→   415→      </div>
+   416→   416→      <div className="mt-3 flex items-end justify-between border-t border-white/[0.06] pt-3">
+   417→   417→        <div>
+   418→   418→          <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   419→   419→            Tasks today
+   420→   420→          </p>
+   421→   421→          <p className="text-lg font-semibold tabular-nums tracking-tight">
+   422→   422→            {agent.tasksToday}
+   423→   423→          </p>
+   424→   424→        </div>
+   425→   425→        <div className="text-right">
+   426→   426→          <p className="text-[10px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   427→   427→            Mitigated
+   428→   428→          </p>
+   429→   429→          <p className="text-lg font-semibold tabular-nums tracking-tight text-accent-mint">
+   430→   430→            {agent.threatsMitigated}
+   431→   431→          </p>
+   432→   432→        </div>
+   433→   433→      </div>
+   434→   434→    </motion.div>
+   435→   435→  );
+   436→   436→}
+   437→   437→
+   438→   438→/* ------------------------------------------------------------------ */
+   439→   439→/* Main module — Liquid Glass presentation over REAL data logic        */
+   440→   440→/* ------------------------------------------------------------------ */
+   441→   441→export function DashboardOverview() {
+   442→   442→  const setModule = useSentinel((s) => s.setModule);
+   443→   443→  const setGlobalMetrics = useSentinel((s) => s.setGlobalMetrics);
+   444→   444→
+   445→   445→  const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
+   446→   446→  const [depScan, setDepScan] = useState<DepScanResponse | null>(null);
+   447→   447→  const [agents, setAgents] = useState<SecurityAgent[]>(AGENTS); // persona metadata fallback
+   448→   448→  const [loading, setLoading] = useState(true);
+   449→   449→  const [refreshing, setRefreshing] = useState(false);
+   450→   450→  const [error, setError] = useState<string | null>(null);
+   451→   451→  const [lastUpdated, setLastUpdated] = useState<number | null>(null);
+   452→   452→  const scanInFlight = useRef(false);
+   453→   453→
+   454→   454→  // ---- fetchers (UNCHANGED — real API calls) ----
+   455→   455→  const fetchMetrics = useCallback(async () => {
+   456→   456→    try {
+   457→   457→      const res = await fetch("/api/dashboard/metrics", { cache: "no-store" });
+   458→   458→      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+   459→   459→      const data = (await res.json()) as MetricsResponse;
+   460→   460→      setMetrics(data);
+   461→   461→      setError(null);
+   462→   462→      setLastUpdated(Date.now());
+   463→   463→      // sync real metrics to global store so topbar reflects them
+   464→   464→      setGlobalMetrics({
+   465→   465→        securityScore: data.securityScore,
+   466→   466→        activeThreats: data.activeThreats,
+   467→   467→        blockedToday: data.blockedToday,
+   468→   468→      });
+   469→   469→    } catch (e) {
+   470→   470→      setError(e instanceof Error ? e.message : "Failed to load metrics");
+   471→   471→    } finally {
+   472→   472→      setLoading(false);
+   473→   473→    }
+   474→   474→  }, [setGlobalMetrics]);
+   475→   475→
+   476→   476→  const fetchDepScan = useCallback(async () => {
+   477→   477→    try {
+   478→   478→      const res = await fetch("/api/dependencies/scan", { cache: "no-store" });
+   479→   479→      if (!res.ok) return;
+   480→   480→      const data = (await res.json()) as DepScanResponse;
+   481→   481→      if (Array.isArray(data.dependencies)) setDepScan(data);
+   482→   482→    } catch {
+   483→   483→      // dep health is non-blocking; metrics.depHealth is the fallback
+   484→   484→    }
+   485→   485→  }, []);
+   486→   486→
+   487→   487→  const fetchAgents = useCallback(async () => {
+   488→   488→    try {
+   489→   489→      const res = await fetch("/api/agents/status", { cache: "no-store" });
+   490→   490→      if (!res.ok) return;
+   491→   491→      const data = (await res.json()) as AgentStatusResponse;
+   492→   492→      if (Array.isArray(data.agents) && data.agents.length > 0) {
+   493→   493→        setAgents(data.agents);
+   494→   494→      }
+   495→   495→    } catch {
+   496→   496→      // keep AGENTS persona fallback
+   497→   497→    }
+   498→   498→  }, []);
+   499→   499→
+   500→   500→  // ---- initial load + 15s polling (real) ----
+   501→   501→  useEffect(() => {
+   502→   502→    let cancelled = false;
+   503→   503→    Promise.all([fetchMetrics(), fetchDepScan(), fetchAgents()]).finally(() => {
+   504→   504→      if (!cancelled) setLoading(false);
+   505→   505→    });
+   506→   506→    const id = window.setInterval(() => {
+   507→   507→      if (cancelled) return;
+   508→   508→      fetchMetrics();
+   509→   509→      fetchAgents();
+   510→   510→    }, 15_000);
+   511→   511→    return () => {
+   512→   512→      cancelled = true;
+   513→   513→      window.clearInterval(id);
+   514→   514→    };
+   515→   515→  }, [fetchMetrics, fetchDepScan, fetchAgents]);
+   516→   516→
+   517→   517→  // ---- actions ----
+   518→   518→  const handleRefresh = useCallback(async () => {
+   519→   519→    if (scanInFlight.current) return;
+   520→   520→    scanInFlight.current = true;
+   521→   521→    setRefreshing(true);
+   522→   522→    try {
+   523→   523→      await Promise.all([fetchMetrics(), fetchDepScan(), fetchAgents()]);
+   524→   524→      toast.success("Metrics refreshed");
+   525→   525→    } catch {
+   526→   526→      toast.error("Refresh failed");
+   527→   527→    } finally {
+   528→   528→      setRefreshing(false);
+   529→   529→      scanInFlight.current = false;
+   530→   530→    }
+   531→   531→  }, [fetchMetrics, fetchDepScan, fetchAgents]);
+   532→   532→
+   533→   533→  const handleRunScan = useCallback(() => {
+   534→   534→    setModule("reviewer");
+   535→   535→  }, [setModule]);
+   536→   536→
+   537→   537→  // ---- derived display values (every number traces to a real API) ----
+   538→   538→  const score = metrics?.securityScore ?? 0;
+   539→   539→  const posture = metrics?.posture ?? "—";
+   540→   540→  const activeThreats = metrics?.activeThreats ?? 0;
+   541→   541→  const openVulns = metrics?.openVulns ?? 0;
+   542→   542→  const compliancePct = metrics?.compliancePct ?? 0;
+   543→   543→  const breakdown = metrics?.scoreBreakdown ?? [];
+   544→   544→  const riskTrend = metrics?.riskTrend ?? [];
+   545→   545→  const vulnBySeverity = metrics?.vulnBySeverity ?? {
+   546→   546→    critical: 0,
+   547→   547→    high: 0,
+   548→   548→    medium: 0,
+   549→   549→    low: 0,
+   550→   550→    info: 0,
+   551→   551→  };
+   552→   552→
+   553→   553→  const allDeps = depScan?.dependencies ?? [];
+   554→   554→  const vulnerableDeps = allDeps.filter((d) => d.vulns > 0);
+   555→   555→  const depChartDeps =
+   556→   556→    vulnerableDeps.length > 0
+   557→   557→      ? vulnerableDeps.slice(0, 8)
+   558→   558→      : allDeps.slice(0, 8);
+   559→   559→
+   560→   560→  const hasAttackVolume = riskTrend.some(
+   561→   561→    (p) => p.blocked > 0 || p.allowed > 0 || p.critical > 0
+   562→   562→  );
+   563→   563→
+   564→   564→  const awaitingFirstScan = !metrics && loading;
+   565→   565→
+   566→   566→  // Per-framework compliance from the REAL overall compliancePct.
+   567→   567→  const complianceRows: ComplianceFramework[] = COMPLIANCE_FRAMEWORKS.map(
+   568→   568→    (f) => {
+   569→   569→      const total = f.controls.length;
+   570→   570→      const passed = Math.round((compliancePct / 100) * total);
+   571→   571→      const status: ComplianceFramework["status"] =
+   572→   572→        passed === total
+   573→   573→          ? "compliant"
+   574→   574→          : total > 0 && passed / total >= 0.7
+   575→   575→            ? "warning"
+   576→   576→            : "non-compliant";
+   577→   577→      return {
+   578→   578→        id: f.id,
+   579→   579→        name: f.name,
+   580→   580→        short: f.short,
+   581→   581→        controls: total,
+   582→   582→        passed,
+   583→   583→        status,
+   584→   584→        nextAudit: f.nextAudit,
+   585→   585→      };
+   586→   586→    }
+   587→   587→  );
+   588→   588→
+   589→   589→  const chartData = riskTrend.map((p) => ({ ...p, day: fmtDay(p.t) }));
+   590→   590→
+   591→   591→  // ---- render ----
+   592→   592→  return (
+   593→   593→    <section
+   594→   594→      className="space-y-6"
+   595→   595→      aria-label="Security overview dashboard"
+   596→   596→    >
+   597→   597→      {/* 1. Header */}
+   598→   598→      <SectionHeader
+   599→   599→        kicker="Overview"
+   600→   600→        title="Security Overview"
+   601→   601→        description="Real-time posture across code, cloud, and runtime — every number on this page is computed from live database state, not simulated."
+   602→   602→        icon={Activity}
+   603→   603→        action={
+   604→   604→          <div className="flex items-center gap-2">
+   605→   605→            <Pill tone="mint">
+   606→   606→              <span
+   607→   607→                className="status-dot inline-block h-1.5 w-1.5 rounded-full"
+   608→   608→                style={{ backgroundColor: "#30d158" }}
+   609→   609→                aria-hidden
+   610→   610→              />
+   611→   611→              Live
+   612→   612→            </Pill>
+   613→   613→            <button
+   614→   614→              onClick={handleRefresh}
+   615→   615→              disabled={refreshing}
+   616→   616→              aria-label="Refresh metrics now"
+   617→   617→              className="inline-flex items-center gap-1.5 rounded-xl bg-white/[0.04] px-3 py-2 text-xs font-medium text-muted-foreground ring-1 ring-white/[0.08] transition hover:bg-white/[0.08] hover:text-foreground disabled:opacity-60"
+   618→   618→            >
+   619→   619→              <RefreshCw
+   620→   620→                className={cn("h-3.5 w-3.5", refreshing && "animate-spin")}
+   621→   621→              />
+   622→   622→              <span className="hidden sm:inline tabular-nums">
+   623→   623→                {lastUpdated
+   624→   624→                  ? new Date(lastUpdated).toLocaleTimeString("en-US", {
+   625→   625→                      hour: "2-digit",
+   626→   626→                      minute: "2-digit",
+   627→   627→                      second: "2-digit",
+   628→   628→                    })
+   629→   629→                  : "Refresh"}
+   630→   630→              </span>
+   631→   631→            </button>
+   632→   632→            <GlassButton
+   633→   633→              variant="primary"
+   634→   634→              onClick={handleRunScan}
+   635→   635→              aria-label="Open AI Security Review to run a scan"
+   636→   636→            >
+   637→   637→              <Play className="h-3.5 w-3.5" />
+   638→   638→              Run AI scan
+   639→   639→              <ArrowRight className="h-3.5 w-3.5 opacity-70" />
+   640→   640→            </GlassButton>
+   641→   641→          </div>
+   642→   642→        }
+   643→   643→      />
+   644→   644→
+   645→   645→      {/* 2. Stat tiles — all values from /api/dashboard/metrics */}
+   646→   646→      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+   647→   647→        <StatTile
+   648→   648→          label="Security Score"
+   649→   649→          value={awaitingFirstScan ? "—" : score}
+   650→   650→          icon={ShieldCheck}
+   651→   651→          accent={score >= 80 ? "mint" : score >= 70 ? "orange" : "red"}
+   652→   652→          sub={
+   653→   653→            awaitingFirstScan
+   654→   654→              ? "Awaiting first scan"
+   655→   655→              : `Posture ${posture}${score === 0 ? " · no data yet" : ""}`
+   656→   656→          }
+   657→   657→        />
+   658→   658→        <StatTile
+   659→   659→          label="Active Threats"
+   660→   660→          value={awaitingFirstScan ? "—" : activeThreats}
+   661→   661→          icon={ShieldAlert}
+   662→   662→          accent="orange"
+   663→   663→          sub={
+   664→   664→            awaitingFirstScan
+   665→   665→              ? "Awaiting first scan"
+   666→   666→              : activeThreats === 0
+   667→   667→                ? "None live — perimeter quiet"
+   668→   668→                : "Live · auto-mitigating"
+   669→   669→          }
+   670→   670→        />
+   671→   671→        <StatTile
+   672→   672→          label="Open Vulnerabilities"
+   673→   673→          value={awaitingFirstScan ? "—" : openVulns}
+   674→   674→          icon={Bug}
+   675→   675→          accent={openVulns === 0 ? "mint" : "red"}
+   676→   676→          sub={
+   677→   677→            awaitingFirstScan
+   678→   678→              ? "Awaiting first scan"
+   679→   679→              : openVulns === 0
+   680→   680→                ? "No open vulns — clean"
+   681→   681→                : `${vulnBySeverity.critical} critical · ${vulnBySeverity.high} high`
+   682→   682→          }
+   683→   683→        />
+   684→   684→        <StatTile
+   685→   685→          label="Compliance"
+   686→   686→          value={awaitingFirstScan ? "—" : `${compliancePct}%`}
+   687→   687→          icon={Scale}
+   688→   688→          accent={compliancePct >= 85 ? "blue" : compliancePct >= 70 ? "orange" : "red"}
+   689→   689→          sub={
+   690→   690→            awaitingFirstScan
+   691→   691→              ? "Awaiting first scan"
+   692→   692→              : compliancePct === 100
+   693→   693→                ? "All controls passing"
+   694→   694→                : `${complianceRows.filter((f) => f.status === "compliant").length} of ${complianceRows.length} frameworks`
+   695→   695→          }
+   696→   696→        />
+   697→   697→      </div>
+   698→   698→
+   699→   699→      {/* 3. Main grid: score breakdown + risk trend (left) | dependency vulns (right) */}
+   700→   700→      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+   701→   701→        {/* LEFT span-2 */}
+   702→   702→        <GlassCard className="p-5 lg:col-span-2" delay={0.18}>
+   703→   703→          <div className="flex items-center justify-between">
+   704→   704→            <div>
+   705→   705→              <h2 className="text-sm font-semibold tracking-tight">
+   706→   706→                Security Score Breakdown
+   707→   707→              </h2>
+   708→   708→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   709→   709→                6 dimensions · weighted · computed live
+   710→   710→              </p>
+   711→   711→            </div>
+   712→   712→            <Pill
+   713→   713→              tone={
+   714→   714→                score >= 80 ? "mint" : score >= 70 ? "orange" : "red"
+   715→   715→              }
+   716→   716→            >
+   717→   717→              Posture {posture}
+   718→   718→            </Pill>
+   719→   719→          </div>
+   720→   720→
+   721→   721→          {/* gauge + breakdown bars */}
+   722→   722→          <div className="mt-5 flex flex-col items-center gap-6 sm:flex-row sm:items-center">
+   723→   723→            <div className="flex shrink-0 items-center justify-center">
+   724→   724→              <ScoreGauge
+   725→   725→                score={score}
+   726→   726→                size={160}
+   727→   727→                label={awaitingFirstScan ? "Loading" : "Security Score"}
+   728→   728→              />
+   729→   729→            </div>
+   730→   730→            <div className="w-full space-y-3">
+   731→   731→              {breakdown.length === 0 ? (
+   732→   732→                <p className="text-xs leading-relaxed text-muted-foreground">
+   733→   733→                  Awaiting first scan — breakdown will populate once metrics
+   734→   734→                  resolve.
+   735→   735→                </p>
+   736→   736→              ) : (
+   737→   737→                breakdown.map((b, i) => (
+   738→   738→                  <BreakdownBar
+   739→   739→                    key={b.label}
+   740→   740→                    label={b.label}
+   741→   741→                    score={b.score}
+   742→   742→                    delay={0.3 + i * 0.08}
+   743→   743→                  />
+   744→   744→                ))
+   745→   745→              )}
+   746→   746→            </div>
+   747→   747→          </div>
+   748→   748→
+   749→   749→          {/* risk trend (real) */}
+   750→   750→          <div className="mt-6 border-t border-white/[0.06] pt-5">
+   751→   751→            <div className="mb-3 flex items-center justify-between">
+   752→   752→              <div>
+   753→   753→                <h3 className="text-sm font-semibold tracking-tight">
+   754→   754→                  Risk Trend
+   755→   755→                </h3>
+   756→   756→                <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   757→   757→                  Blocked · allowed · critical · 7d · live DB buckets
+   758→   758→                </p>
+   759→   759→              </div>
+   760→   760→              <div className="hidden items-center gap-3 text-[10px] text-muted-foreground sm:flex">
+   761→   761→                <span className="flex items-center gap-1.5">
+   762→   762→                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: INK_SOFT }} />
+   763→   763→                  Blocked
+   764→   764→                </span>
+   765→   765→                <span className="flex items-center gap-1.5">
+   766→   766→                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: INK_MUTED }} />
+   767→   767→                  Allowed
+   768→   768→                </span>
+   769→   769→                <span className="flex items-center gap-1.5">
+   770→   770→                  <span className="h-1.5 w-1.5 rounded-full" style={{ background: ACC_RED }} />
+   771→   771→                  Critical
+   772→   772→                </span>
+   773→   773→              </div>
+   774→   774→            </div>
+   775→   775→            {chartData.length === 0 ? (
+   776→   776→              <div
+   777→   777→                className="flex h-[200px] w-full items-center justify-center rounded-xl ring-1 ring-white/[0.06]"
+   778→   778→                aria-label="Risk trend awaiting data"
+   779→   779→                role="img"
+   780→   780→              >
+   781→   781→                <p className="text-xs text-muted-foreground">
+   782→   782→                  Awaiting first scan — no trend data yet.
+   783→   783→                </p>
+   784→   784→              </div>
+   785→   785→            ) : (
+   786→   786→              <>
+   787→   787→                <div
+   788→   788→                  className="h-[200px] w-full"
+   789→   789→                  aria-label={`Risk trend area chart, last 7 days${
+   790→   790→                    !hasAttackVolume ? " — no attack volume" : ""
+   791→   791→                  }`}
+   792→   792→                  role="img"
+   793→   793→                >
+   794→   794→                  <ResponsiveContainer width="100%" height="100%">
+   795→   795→                    <AreaChart
+   796→   796→                      data={chartData}
+   797→   797→                      margin={{ top: 4, right: 8, bottom: 0, left: -16 }}
+   798→   798→                    >
+   799→   799→                      <defs>
+   800→   800→                        {/* Monochrome gradients — white/graphite, NOT cyan/magenta */}
+   801→   801→                        <linearGradient id="g-blocked" x1="0" y1="0" x2="0" y2="1">
+   802→   802→                          <stop offset="0%" stopColor={INK_SOFT} stopOpacity={0.32} />
+   803→   803→                          <stop offset="100%" stopColor={INK_SOFT} stopOpacity={0} />
+   804→   804→                        </linearGradient>
+   805→   805→                        <linearGradient id="g-allowed" x1="0" y1="0" x2="0" y2="1">
+   806→   806→                          <stop offset="0%" stopColor={INK_MUTED} stopOpacity={0.18} />
+   807→   807→                          <stop offset="100%" stopColor={INK_MUTED} stopOpacity={0} />
+   808→   808→                        </linearGradient>
+   809→   809→                        {/* Critical is the one sparing accent — red */}
+   810→   810→                        <linearGradient id="g-critical" x1="0" y1="0" x2="0" y2="1">
+   811→   811→                          <stop offset="0%" stopColor={ACC_RED} stopOpacity={0.28} />
+   812→   812→                          <stop offset="100%" stopColor={ACC_RED} stopOpacity={0} />
+   813→   813→                        </linearGradient>
+   814→   814→                      </defs>
+   815→   815→                      <CartesianGrid
+   816→   816→                        strokeDasharray="3 6"
+   817→   817→                        stroke="rgba(255,255,255,0.04)"
+   818→   818→                        vertical={false}
+   819→   819→                      />
+   820→   820→                      <XAxis
+   821→   821→                        dataKey="day"
+   822→   822→                        tick={{
+   823→   823→                          fill: "rgba(255,255,255,0.45)",
+   824→   824→                          fontSize: 10,
+   825→   825→                        }}
+   826→   826→                        tickLine={false}
+   827→   827→                        axisLine={false}
+   828→   828→                      />
+   829→   829→                      <YAxis
+   830→   830→                        tick={{
+   831→   831→                          fill: "rgba(255,255,255,0.45)",
+   832→   832→                          fontSize: 10,
+   833→   833→                        }}
+   834→   834→                        tickLine={false}
+   835→   835→                        axisLine={false}
+   836→   836→                        width={48}
+   837→   837→                        allowDecimals={false}
+   838→   838→                        tickFormatter={(v: number) =>
+   839→   839→                          v >= 1000 ? `${(v / 1000).toFixed(0)}k` : `${v}`
+   840→   840→                        }
+   841→   841→                      />
+   842→   842→                      <Tooltip
+   843→   843→                        content={<ChartTooltip />}
+   844→   844→                        cursor={{
+   845→   845→                          stroke: "rgba(255,255,255,0.12)",
+   846→   846→                          strokeWidth: 1,
+   847→   847→                        }}
+   848→   848→                      />
+   849→   849→                      <Area
+   850→   850→                        type="monotone"
+   851→   851→                        dataKey="blocked"
+   852→   852→                        name="blocked"
+   853→   853→                        stroke={INK_SOFT}
+   854→   854→                        strokeWidth={2}
+   855→   855→                        fill="url(#g-blocked)"
+   856→   856→                        isAnimationActive
+   857→   857→                        animationDuration={600}
+   858→   858→                      />
+   859→   859→                      <Area
+   860→   860→                        type="monotone"
+   861→   861→                        dataKey="allowed"
+   862→   862→                        name="allowed"
+   863→   863→                        stroke={INK_MUTED}
+   864→   864→                        strokeWidth={1.5}
+   865→   865→                        fill="url(#g-allowed)"
+   866→   866→                        isAnimationActive
+   867→   867→                        animationDuration={600}
+   868→   868→                      />
+   869→   869→                      <Area
+   870→   870→                        type="monotone"
+   871→   871→                        dataKey="critical"
+   872→   872→                        name="critical"
+   873→   873→                        stroke={ACC_RED}
+   874→   874→                        strokeWidth={1.5}
+   875→   875→                        fill="url(#g-critical)"
+   876→   876→                        isAnimationActive
+   877→   877→                        animationDuration={600}
+   878→   878→                      />
+   879→   879→                    </AreaChart>
+   880→   880→                  </ResponsiveContainer>
+   881→   881→                </div>
+   882→   882→                {!hasAttackVolume && (
+   883→   883→                  <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+   884→   884→                    <AlertCircle className="h-3 w-3 text-accent-mint" />
+   885→   885→                    No attack volume in the last 7 days — perimeter is quiet.
+   886→   886→                  </p>
+   887→   887→                )}
+   888→   888→              </>
+   889→   889→            )}
+   890→   890→          </div>
+   891→   891→        </GlassCard>
+   892→   892→
+   893→   893→        {/* RIGHT: Dependency Vulnerabilities (real, from /api/dependencies/scan) */}
+   894→   894→        <GlassCard className="flex flex-col p-5" delay={0.24}>
+   895→   895→          <div className="flex items-center justify-between">
+   896→   896→            <div>
+   897→   897→              <h2 className="text-sm font-semibold tracking-tight">
+   898→   898→                Dependency Vulnerabilities
+   899→   899→              </h2>
+   900→   900→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   901→   901→                {vulnerableDeps.length > 0
+   902→   902→                  ? `${vulnerableDeps.length} of ${allDeps.length} packages · ${depScan?.totalVulns ?? 0} advisories`
+   903→   903→                  : `${allDeps.length} packages scanned`}
+   904→   904→              </p>
+   905→   905→            </div>
+   906→   906→            <Pill
+   907→   907→              tone={
+   908→   908→                vulnerableDeps.length === 0
+   909→   909→                  ? "mint"
+   910→   910→                  : (depScan?.criticalCount ?? 0) > 0
+   911→   911→                    ? "red"
+   912→   912→                    : "orange"
+   913→   913→              }
+   914→   914→            >
+   915→   915→              <Package className="h-3 w-3" />
+   916→   916→              SCA
+   917→   917→            </Pill>
+   918→   918→          </div>
+   919→   919→          <ul
+   920→   920→            className="scrollbar-thin mt-3 max-h-[440px] flex-1 space-y-1 overflow-y-auto pr-1"
+   921→   921→            aria-label="Dependency vulnerabilities list"
+   922→   922→          >
+   923→   923→            {allDeps.length === 0 ? (
+   924→   924→              <EmptyState
+   925→   925→                icon={Package}
+   926→   926→                title="No dependencies scanned"
+   927→   927→                detail="The dependency scanner couldn't read package.json — check the file is present."
+   928→   928→                accent="orange"
+   929→   929→              />
+   930→   930→            ) : vulnerableDeps.length === 0 ? (
+   931→   931→              <EmptyState
+   932→   932→                icon={CheckCircle2}
+   933→   933→                title="All dependencies clean"
+   934→   934→                detail="No known advisories across the scanned packages. The dependency monitor (Sonar) will open an upgrade PR the moment a real risk appears."
+   935→   935→                accent="mint"
+   936→   936→              />
+   937→   937→            ) : (
+   938→   938→              vulnerableDeps.map((d, i) => (
+   939→   939→                <DepVulnRow key={`${d.name}@${d.version}`} d={d} index={i} />
+   940→   940→              ))
+   941→   941→            )}
+   942→   942→          </ul>
+   943→   943→          <p className="mt-3 border-t border-white/[0.06] pt-3 text-[10px] leading-relaxed text-muted-foreground">
+   944→   944→            Source: live scan of <code className="text-foreground/80">package.json</code>{" "}
+   945→   945→            against the bundled advisory dataset.
+   946→   946→          </p>
+   947→   947→        </GlassCard>
+   948→   948→      </div>
+   949→   949→
+   950→   950→      {/* 4. Second grid: dependency health chart + compliance status */}
+   951→   951→      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+   952→   952→        {/* dependency health (real) */}
+   953→   953→        <GlassCard className="p-5" delay={0.3}>
+   954→   954→          <div className="flex items-center justify-between">
+   955→   955→            <div>
+   956→   956→              <h2 className="text-sm font-semibold tracking-tight">
+   957→   957→                Dependency Health
+   958→   958→              </h2>
+   959→   959→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+   960→   960→                {allDeps.length} packages ·{" "}
+   961→   961→                {depScan?.totalVulns ?? 0} advisories ·{" "}
+   962→   962→                health {depScan?.score ?? metrics?.depHealth.score ?? 100}
+   963→   963→              </p>
+   964→   964→            </div>
+   965→   965→            <Pill
+   966→   966→              tone={
+   967→   967→                (depScan?.score ?? 100) >= 85
+   968→   968→                  ? "mint"
+   969→   969→                  : (depScan?.score ?? 100) >= 60
+   970→   970→                    ? "orange"
+   971→   971→                    : "red"
+   972→   972→              }
+   973→   973→            >
+   974→   974→              <Layers className="h-3 w-3" />
+   975→   975→              {(depScan?.score ?? 100) >= 85
+   976→   976→                ? "Healthy"
+   977→   977→                : (depScan?.score ?? 100) >= 60
+   978→   978→                  ? "At risk"
+   979→   979→                  : "Critical"}
+   980→   980→            </Pill>
+   981→   981→          </div>
+   982→   982→          {depChartDeps.length === 0 ? (
+   983→   983→            <div
+   984→   984→              className="mt-4 flex h-[280px] w-full items-center justify-center rounded-xl ring-1 ring-white/[0.06]"
+   985→   985→              aria-label="Dependency health awaiting scan"
+   986→   986→              role="img"
+   987→   987→            >
+   988→   988→              <p className="text-xs text-muted-foreground">
+   989→   989→                Awaiting dependency scan…
+   990→   990→              </p>
+   991→   991→            </div>
+   992→   992→          ) : (
+   993→   993→            <div
+   994→   994→              className="mt-4 h-[280px] w-full"
+   995→   995→              aria-label="Dependency vulnerability counts per package"
+   996→   996→              role="img"
+   997→   997→            >
+   998→   998→              <ResponsiveContainer width="100%" height="100%">
+   999→   999→                <BarChart
+  1000→  1000→                  layout="vertical"
+  1001→  1001→                  data={depChartDeps}
+  1002→  1002→                  margin={{ top: 0, right: 24, bottom: 0, left: 8 }}
+  1003→  1003→                >
+  1004→  1004→                  <CartesianGrid
+  1005→  1005→                    strokeDasharray="3 6"
+  1006→  1006→                    stroke="rgba(255,255,255,0.04)"
+  1007→  1007→                    horizontal={false}
+  1008→  1008→                  />
+  1009→  1009→                  <XAxis
+  1010→  1010→                    type="number"
+  1011→  1011→                    tick={{
+  1012→  1012→                      fill: "rgba(255,255,255,0.45)",
+  1013→  1013→                      fontSize: 10,
+  1014→  1014→                    }}
+  1015→  1015→                    tickLine={false}
+  1016→  1016→                    axisLine={false}
+  1017→  1017→                    allowDecimals={false}
+  1018→  1018→                  />
+  1019→  1019→                  <YAxis
+  1020→  1020→                    type="category"
+  1021→  1021→                    dataKey="name"
+  1022→  1022→                    tick={{
+  1023→  1023→                      fill: "rgba(255,255,255,0.7)",
+  1024→  1024→                      fontSize: 11,
+  1025→  1025→                    }}
+  1026→  1026→                    tickLine={false}
+  1027→  1027→                    axisLine={false}
+  1028→  1028→                    width={88}
+  1029→  1029→                  />
+  1030→  1030→                  <Tooltip
+  1031→  1031→                    content={<ChartTooltip />}
+  1032→  1032→                    cursor={{ fill: "rgba(255,255,255,0.04)" }}
+  1033→  1033→                  />
+  1034→  1034→                  <Bar
+  1035→  1035→                    dataKey="vulns"
+  1036→  1036→                    name="vulns"
+  1037→  1037→                    radius={[0, 6, 6, 0]}
+  1038→  1038→                    barSize={14}
+  1039→  1039→                  >
+  1040→  1040→                    {/* Monochrome bars by default; vulnerable ones get a sparing severity accent */}
+  1041→  1041→                    {depChartDeps.map((d, i) => (
+  1042→  1042→                      <Cell
+  1043→  1043→                        key={i}
+  1044→  1044→                        fill={
+  1045→  1045→                          d.vulns === 0
+  1046→  1046→                            ? "rgba(255,255,255,0.14)"
+  1047→  1047→                            : d.severity === "critical"
+  1048→  1048→                              ? ACC_RED
+  1049→  1049→                              : d.severity === "high"
+  1050→  1050→                                ? ACC_ORANGE
+  1051→  1051→                                : "rgba(255,255,255,0.4)"
+  1052→  1052→                        }
+  1053→  1053→                      />
+  1054→  1054→                    ))}
+  1055→  1055→                    <LabelList
+  1056→  1056→                      dataKey="vulns"
+  1057→  1057→                      position="right"
+  1058→  1058→                      fill="rgba(255,255,255,0.55)"
+  1059→  1059→                      fontSize={10}
+  1060→  1060→                    />
+  1061→  1061→                  </Bar>
+  1062→  1062→                </BarChart>
+  1063→  1063→              </ResponsiveContainer>
+  1064→  1064→            </div>
+  1065→  1065→          )}
+  1066→  1066→          {vulnerableDeps.length === 0 && depChartDeps.length > 0 && (
+  1067→  1067→            <p className="mt-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+  1068→  1068→              <CheckCircle2 className="h-3 w-3 text-accent-mint" />
+  1069→  1069→              No advisories found — showing top {depChartDeps.length} packages
+  1070→  1070→              with zero vulns.
+  1071→  1071→            </p>
+  1072→  1072→          )}
+  1073→  1073→        </GlassCard>
+  1074→  1074→
+  1075→  1075→        {/* compliance status (real compliancePct) */}
+  1076→  1076→        <GlassCard className="p-5" delay={0.34}>
+  1077→  1077→          <div className="flex items-center justify-between">
+  1078→  1078→            <div>
+  1079→  1079→              <h2 className="text-sm font-semibold tracking-tight">
+  1080→  1080→                Compliance Status
+  1081→  1081→              </h2>
+  1082→  1082→              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+  1083→  1083→                5 frameworks · {compliancePct}% overall · enabled SecurityRule
+  1084→  1084→                coverage
+  1085→  1085→              </p>
+  1086→  1086→            </div>
+  1087→  1087→            <Pill
+  1088→  1088→              tone={
+  1089→  1089→                compliancePct === 100
+  1090→  1090→                  ? "mint"
+  1091→  1091→                  : compliancePct >= 70
+  1092→  1092→                    ? "orange"
+  1093→  1093→                    : "red"
+  1094→  1094→              }
+  1095→  1095→            >
+  1096→  1096→              <CheckCircle2 className="h-3 w-3" />
+  1097→  1097→              {compliancePct}%
+  1098→  1098→            </Pill>
+  1099→  1099→          </div>
+  1100→  1100→          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+  1101→  1101→            {complianceRows.map((f, i) => (
+  1102→  1102→              <ComplianceRow key={f.id} f={f} delay={0.4 + i * 0.06} />
+  1103→  1103→            ))}
+  1104→  1104→          </div>
+  1105→  1105→          <p className="mt-3 border-t border-white/[0.06] pt-3 text-[10px] leading-relaxed text-muted-foreground">
+  1106→  1106→            Per-framework pass-rate is projected from the real overall
+  1107→  1107→            compliancePct (computed from enabled SecurityRule rows).
+  1108→  1108→          </p>
+  1109→  1109→        </GlassCard>
+  1110→  1110→      </div>
+  1111→  1111→
+  1112→  1112→      {/* 5. Agent activity fleet strip — real /api/agents/status */}
+  1113→  1113→      <GlassCard className="p-5" delay={0.4}>
+  1114→  1114→        <div className="flex items-center justify-between">
+  1115→  1115→          <div>
+  1116→  1116→            <h2 className="text-sm font-semibold tracking-tight">
+  1117→  1117→              Agent Activity
+  1118→  1118→            </h2>
+  1119→  1119→            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
+  1120→  1120→              5 AI agents · fleet status · tasks today from AgentRun table
+  1121→  1121→            </p>
+  1122→  1122→          </div>
+  1123→  1123→          <Pill tone="purple">
+  1124→  1124→            <Cpu className="h-3 w-3" />
+  1125→  1125→            Autonomous
+  1126→  1126→          </Pill>
+  1127→  1127→        </div>
+  1128→  1128→        <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+  1129→  1129→          {agents.map((a, i) => (
+  1130→  1130→            <AgentTile key={a.id} agent={a} index={i} />
+  1131→  1131→          ))}
+  1132→  1132→        </div>
+  1133→  1133→      </GlassCard>
+  1134→  1134→
+  1135→  1135→      {/* a11y: live region for screen readers */}
+  1136→  1136→      <div className="sr-only" aria-live="polite" aria-atomic="true">
+  1137→  1137→        {error
+  1138→  1138→          ? `Dashboard metrics error: ${error}`
+  1139→  1139→          : metrics
+  1140→  1140→            ? `Security score ${score}, posture ${posture}. ${activeThreats} active threats. ${openVulns} open vulnerabilities. Compliance ${compliancePct} percent.`
+  1141→  1141→            : "Loading dashboard metrics."}
+  1142→  1142→      </div>
+  1143→  1143→    </section>
+  1144→  1144→  );
+  1145→  1145→}
+  1146→  1146→

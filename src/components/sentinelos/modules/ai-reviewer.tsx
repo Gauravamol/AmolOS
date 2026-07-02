@@ -443,7 +443,7 @@ function ResultsPanel({
   canGeneratePR: boolean;
 }) {
   return (
-    <GlassCard hover={false} className="flex min-h-[560px] flex-col p-5">
+    <GlassCard hover={false} className="flex min-h-[560px] flex-col p-5" orbs="aurora">
       <AnimatePresence mode="wait">
         {loading ? (
           <LoadingState key="loading" scanStep={scanStep} />

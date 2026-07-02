@@ -292,9 +292,9 @@ export function SecretDetection() {
 
       {/* stats — computed from real findings */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <StatTile label="Total Secrets Found" value={loading ? "—" : stats.total} sub="from pasted-code scans" icon={KeyRound} accent="blue" />
-        <StatTile label="Critical Exposures" value={loading ? "—" : stats.critical} sub={stats.critical > 0 ? "immediate action" : "all clear"} icon={ShieldX} accent="red" />
-        <StatTile label="Rotated / Quarantined" value={loading ? "—" : stats.rotated} sub={`${stats.total > 0 ? Math.round((stats.rotated / stats.total) * 100) : 0}% of total`} icon={CheckCircle2} accent="mint" />
+        <StatTile label="Total Secrets Found" value={loading ? "—" : stats.total} sub="from pasted-code scans" icon={KeyRound} accent="blue" orbs="aurora" />
+        <StatTile label="Critical Exposures" value={loading ? "—" : stats.critical} sub={stats.critical > 0 ? "immediate action" : "all clear"} icon={ShieldX} accent="red" orbs="sunset" />
+        <StatTile label="Rotated / Quarantined" value={loading ? "—" : stats.rotated} sub={`${stats.total > 0 ? Math.round((stats.rotated / stats.total) * 100) : 0}% of total`} icon={CheckCircle2} accent="mint" orbs="mint" />
       </div>
 
       {/* scan input — code paste area */}

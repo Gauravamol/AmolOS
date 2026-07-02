@@ -636,3 +636,56 @@ Stage Summary:
 - DB state: 91 ThreatEvents (real), 43 Permissions, 7 Roles, 1 Organization, 1 Membership
 - Lint: 0 errors. Runtime: 0 errors. All 8 modules + Organization module load clean.
 - Design: 3D solid elements, minimal colorful shadows, premium blurry color orbs, Apple-blur containers (80-90% frost)
+
+---
+Task ID: ORBS-1
+Agent: full-stack-developer
+Task: Apply premium border-orbs to decorative containers across all modules
+
+Work Log:
+- Extended StatTile in src/components/sentinelos/shared.tsx to accept an optional `orbs` prop and forward it to its inner GlassCard — many orb targets (dashboard tiles, secrets stats) are StatTiles, not raw GlassCards.
+- src/components/sentinelos/modules/dashboard-overview.tsx:
+  - 4 StatTiles varied: Security Score → "aurora", Active Threats → "mint", Open Vulnerabilities → "warm", Compliance → "cool".
+  - Security Score Breakdown card (lg:col-span-2, also contains the Risk Trend chart + ScoreGauge) → "trust".
+  - Agent Activity strip card → "aurora".
+  - Skipped: Dependency Vulnerabilities (text-dense list), Dependency Health chart, Compliance Status (list).
+- src/components/sentinelos/modules/threat-intel.tsx:
+  - Global Threat Map card (large hero, p-0 overflow-hidden) → "cool".
+  - Attack Analytics chart card → "warm".
+  - Attack Timeline card → "aurora".
+  - IP Intelligence panel → "trust" (input field inside is on z-index 1 above the orbs, stays readable).
+  - Skipped: AttackFeed (live list, text-dense), inner map overlay legends (not containers).
+- src/components/sentinelos/modules/ai-reviewer.tsx:
+  - Results card (score/summary, contains ResultHeader with ScoreGauge + findings list + PR summary) → "aurora".
+  - Skipped: Editor card (Textarea code editor), Recent scans (text-dense list).
+- src/components/sentinelos/modules/pentest.tsx:
+  - Executive Summary card (contains ScoreGauge coverage gauge + remediation list) → "trust".
+  - Vector Outcome by Category chart card → "cool" (treated as the "coverage gauge card" — it visualizes coverage by category).
+  - Skipped: Target+launch card (Input field), Scan log card (text-dense log), Vector result cards (expandable detail rows with payloads), Recent Runs (list).
+- src/components/sentinelos/modules/secret-detection.tsx:
+  - 3 StatTiles varied: Total Secrets Found → "aurora", Critical Exposures → "sunset", Rotated/Quarantined → "mint".
+  - Skipped: Integration cards (each has a Tooltip that extends beyond the card edge — overflow:hidden would clip it), Code scan input card (Textarea + Input), Findings list, Policy + Provider breakdown (text-dense toggles and bars).
+- src/components/sentinelos/modules/security-agents.tsx:
+  - AgentDetailPanel (hero detail card with avatar + stats + capabilities) → "aurora".
+  - AgentCard fleet cards: orbs vary by agent.id via a Record map — threat-hunter → "sunset", patch-generator → "aurora", dependency-monitor → "mint", compliance-auditor → "warm", incident-response → "sunset" (with safe fallback to "aurora" for any future agent).
+  - Skipped: Chat console card (chat message bubbles + Input), chat message rows (already use glass-active, text readability priority).
+- src/components/sentinelos/modules/enterprise.tsx:
+  - Authenticated Identity card (hero, with avatar + role pill + permission/weight/platform stats) → "trust".
+  - Org cards (grid of organization tiles) → "aurora".
+  - Role hierarchy cards: orbs vary by role.weight inline — weight≥90 → "sunset" (super-admin/owner), ≥60 → "aurora" (security lead), ≥40 → "cool" (manager), <40 → "mint" (developer/auditor/viewer).
+  - Permission catalog summary cards → "cool".
+  - Skipped: Public-access Identity card (contains OAuth Tooltip that extends beyond the card edge), Team members card (contains Dialog + Tooltip — both extend beyond the card), Audit log card (contains Input + Select dropdown — text density + popover).
+- src/components/sentinelos/modules/security-sdk.tsx:
+  - Install hero terminal card → "aurora".
+  - Live config generator card → "cool" (code block inside uses bg-black/40, sits at z-index 1 above orbs — remains readable).
+  - Skipped: Feature toggle cards (12 small cards — too many orbs for one screen, and each has a Switch), Framework tab code cards (code blocks need dark readable bg), Protection Coverage radar chart (not in task spec, keeps orb count down).
+- src/components/sentinelos/app-shell.tsx (raw divs, not GlassCards — added the `container-orbs orbs-{preset}` classes directly):
+  - Sidebar panel (glass-strong rounded-2xl p-3) → added `container-orbs orbs-aurora`.
+  - Top bar (glass-strong flex h-12 rounded-2xl) → added `container-orbs orbs-cool`.
+  - Skipped: Dock (already glass-strong, adding orbs would be too busy per task), Threat ticker (text density, marquee).
+
+Stage Summary:
+- 8 module files + 1 shell file + 1 shared component touched.
+- ~28 decorative containers now carry perimeter-traveling blurred orbs across the platform, varied across 6 color presets (aurora/mint/warm/cool/sunset/trust) so the interface feels alive rather than monotonous.
+- Per-screen orb count kept within the 6-8 budget by selecting hero/large cards only (ScoreGauge panels, hero charts, agent detail, identity card, install hero) and skipping text-dense lists, inputs, code editors, dropdowns, tooltips, and chat bubbles.
+- Lint: 0 errors. Dev server: GET / returns 200, /api/dashboard/metrics returns 200, no runtime errors. Orbs sit at z-index 0 (CSS `.container-orbs > * { z-index: 1 }`), so all text/code/inputs remain readable above the glow. `prefers-reduced-motion: reduce` automatically pauses the animations (already in globals.css).

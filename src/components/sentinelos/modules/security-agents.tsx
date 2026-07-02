@@ -560,10 +560,19 @@ function AgentCard({
   delay: number;
   onClick: () => void;
 }) {
+  // Vary orb color preset by agent id so the fleet feels alive, not monotonous.
+  const orbsByAgent: Record<string, "sunset" | "aurora" | "mint" | "warm"> = {
+    "threat-hunter": "sunset",
+    "patch-generator": "aurora",
+    "dependency-monitor": "mint",
+    "compliance-auditor": "warm",
+    "incident-response": "sunset",
+  };
   return (
     <GlassCard
       delay={delay}
       hover
+      orbs={orbsByAgent[agent.id] ?? "aurora"}
       className={cn("p-4 h-full", active && "glass-active")}
     >
       <button
@@ -630,7 +639,7 @@ function AgentDetailPanel({
   ];
 
   return (
-    <GlassCard className="flex flex-col gap-4 p-5" hover={false}>
+    <GlassCard className="flex flex-col gap-4 p-5" hover={false} orbs="aurora">
       {/* hero */}
       <div className="flex items-center gap-4">
         <AvatarBubble agent={agent} size="lg" />

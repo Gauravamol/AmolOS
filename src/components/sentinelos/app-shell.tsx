@@ -85,7 +85,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 function SidebarContent({ active, onSelect }: { active: ModuleId; onSelect: (m: ModuleId) => void }) {
   const { securityScore } = useSentinel();
   return (
-    <div className="glass-strong rounded-2xl p-3 space-y-1">
+    <div className="glass-strong container-orbs orbs-aurora rounded-2xl p-3 space-y-1">
       {/* Nav */}
       <p className="px-3 pb-2 pt-1 text-[10px] font-medium uppercase tracking-[0.16em] text-muted-foreground">
         Modules
@@ -170,7 +170,7 @@ function TopBar() {
 
   return (
     <header className="fixed top-3 left-3 right-3 z-40">
-      <div className="glass-strong flex h-12 items-center gap-3 rounded-2xl px-4 sm:px-5">
+      <div className="glass-strong container-orbs orbs-cool flex h-12 items-center gap-3 rounded-2xl px-4 sm:px-5">
         {/* Mobile menu */}
         <button
           onClick={() => setSidebarOpen(true)}
