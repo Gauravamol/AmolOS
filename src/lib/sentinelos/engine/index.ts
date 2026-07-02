@@ -32,7 +32,18 @@ export interface RequestFinding {
 
 // ---------- shared helpers ----------
 
-export function lineOf(code: string, needle: string | RegExp): number {
+/** Compute the 1-indexed line number for a position in `code`.
+ *  `needle` may be:
+ *    - a string  : the first indexOf occurrence is used
+ *    - a RegExp  : the first match's index is used
+ *    - a number  : treated as a direct offset into `code` (this is what the
+ *                  regex detectors pass via `m.index` from `regex.exec`)
+ *  Returns 1 if the needle cannot be located. */
+export function lineOf(code: string, needle: string | RegExp | number): number {
+  if (typeof needle === "number") {
+    if (!Number.isFinite(needle) || needle < 0 || needle > code.length) return 1;
+    return code.slice(0, needle).split("\n").length;
+  }
   if (typeof needle === "string") {
     const idx = code.indexOf(needle);
     if (idx === -1) return 1;
@@ -43,7 +54,8 @@ export function lineOf(code: string, needle: string | RegExp): number {
   return code.slice(0, m.index).split("\n").length;
 }
 
-export function snippet(code: string, needle: string | RegExp, ctx = 0): string {
+/** Extract a snippet of `ctx`+1 lines around the line containing `needle`. */
+export function snippet(code: string, needle: string | RegExp | number, ctx = 0): string {
   const line = lineOf(code, needle);
   const lines = code.split("\n");
   const start = Math.max(0, line - 1 - ctx);
@@ -72,28 +84,71 @@ import { detectSsrf } from "./ssrf";
 import { detectRce } from "./rce";
 import { detectCsrf } from "./csrf";
 import { detectCrypto } from "./crypto";
-import { detectSecrets } from "./secrets";
+import { detectSecrets, detectSecretsInFile, dedupSecrets } from "./secrets";
 import { detectPathTraversal } from "./path-traversal";
 import { detectAuth } from "./auth";
+import { analyzeAst, type AstFinding, type AstCategory } from "./ast";
+
+/** Map AST categories onto the existing VulnerabilityCategory taxonomy.
+ *  "path-traversal" is folded into "rce" to match the existing path-traversal
+ *  detector's convention. */
+const AST_CATEGORY_MAP: Record<AstCategory, VulnerabilityCategory> = {
+  sqli: "sqli",
+  xss: "xss",
+  ssrf: "ssrf",
+  rce: "rce",
+  "path-traversal": "rce",
+  crypto: "crypto",
+};
+
+/** Convert an AST finding (semantic) into the shared Finding shape so it can
+ *  be merged with the regex-detector findings. */
+function astFindingToFinding(a: AstFinding): Finding {
+  return {
+    id: a.id,
+    rule: a.rule,
+    category: AST_CATEGORY_MAP[a.category],
+    severity: a.severity,
+    line: a.line,
+    message: a.message,
+    snippet: a.snippet,
+    autofix: a.autofix,
+    confidence: a.confidence,
+  };
+}
 
 /**
  * Run every static-analysis detector against a code string.
  * Returns deduplicated, severity-sorted findings + a computed risk score.
+ *
+ * Phase 4: AST-lite semantic analysis is layered on top of the regex
+ * detectors. AST findings are deduped against regex findings by (rule + line)
+ * — the AST rules use distinct IDs (AST-*-*) so they appear alongside the
+ * regex rules rather than replacing them.
  */
 export function scanCode(code: string, ctx: RuleContext = {}): ScanResult {
   const language = ctx.language || detectLanguage(code, ctx.filePath);
 
-  const all: Finding[] = [
+  // Run the regex detectors (existing).
+  const regexFindings: Finding[] = [
     ...detectSqli(code, ctx),
     ...detectXss(code, ctx),
     ...detectSsrf(code, ctx),
-    ...detectRce(code, ctx),
-    ...detectCsrf(code, ctx),
-    ...detectCrypto(code, ctx),
-    ...detectSecrets(code, ctx),
-    ...detectPathTraversal(code, ctx),
+    ...detectRce(code),
+    ...detectCsrf(code),
+    ...detectCrypto(code),
+    ...detectSecrets(code),
+    ...detectPathTraversal(code),
     ...detectAuth(code, ctx),
   ];
+
+  // Run the AST-lite semantic analyzer (Phase 4 §5). Real taint-flow analysis
+  // from user-input sources to dangerous sinks. Findings are explainable:
+  // every one carries source -> sink traceability in the message.
+  const astFindings: AstFinding[] = analyzeAst(code, language, ctx.filePath || "code");
+  const astAsFindings: Finding[] = astFindings.map(astFindingToFinding);
+
+  const all: Finding[] = [...regexFindings, ...astAsFindings];
 
   // Dedupe by (rule + line).
   const seen = new Set<string>();
@@ -110,6 +165,14 @@ export function scanCode(code: string, ctx: RuleContext = {}): ScanResult {
   const summary = buildSummary(deduped, language, riskScore);
 
   return { findings: deduped, riskScore, language, summary };
+}
+
+/** Phase 4 §4 — file-aware secret scan. Runs detectSecretsInFile so the
+ *  context validator can use the file path (test/example/.env detection),
+ *  then deduplicates by rawHash across the whole file.
+ *  Returns SecretHit[] with entropy / context / rawHash / confidence populated. */
+export function scanCodeForSecrets(code: string, filePath: string) {
+  return dedupSecrets(detectSecretsInFile(code, filePath));
 }
 
 export function severityWeight(s: Severity): number {

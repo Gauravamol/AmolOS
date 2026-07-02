@@ -4,7 +4,8 @@
 import { NextResponse } from "next/server";
 import ZAI from "z-ai-web-dev-sdk";
 import { scanCode } from "@/lib/sentinelos/engine";
-import { createScan, createVulns, logAudit } from "@/lib/sentinelos/repo";
+import { createScan, logAudit } from "@/lib/sentinelos/repo";
+import { createFindingWithEvidence } from "@/lib/sentinelos/findings";
 import { db } from "@/lib/db";
 import type { CodeReviewResult, Finding } from "@/lib/sentinelos/types";
 
@@ -31,8 +32,9 @@ export async function POST(req: Request) {
 
     // 2. Persist the scan + vulnerabilities to the DB (real)
     const projectId = await getInternalProjectId();
+    const orgId = await getInternalOrgId();
     let scanId: string | undefined;
-    if (projectId) {
+    if (projectId && orgId) {
       const scan = await createScan({
         projectId,
         type: "review",
@@ -43,9 +45,12 @@ export async function POST(req: Request) {
       });
       scanId = scan.id;
       if (engineResult.findings.length > 0) {
-        await createVulns(
-          engineResult.findings.map((f) => ({
+        // Create each finding WITH evidence (no orphan findings — Section 6)
+        for (const f of engineResult.findings) {
+          await createFindingWithEvidence({
+            organizationId: orgId,
             projectId,
+            type: "vulnerability",
             title: f.message.split(".")[0].slice(0, 120),
             category: f.category,
             severity: f.severity,
@@ -55,8 +60,14 @@ export async function POST(req: Request) {
             cwe: cweFor(f.category),
             rule: f.rule,
             confidence: f.confidence,
-          }))
-        );
+            evidence: {
+              sourceType: "ast",
+              sourceId: scanId,
+              sourceLabel: `Code review · ${language} · rule ${f.rule}`,
+              content: f.snippet || f.message,
+            },
+          });
+        }
       }
     }
 
@@ -124,8 +135,17 @@ function cweFor(cat: string): string {
 
 async function getInternalProjectId(): Promise<string | undefined> {
   try {
-    const p = await db.project.findFirst({ where: { slug: "sentinelos-console" } });
+    const p = await db.project.findFirst({ where: { slug: { in: ["amolos-console", "sentinelos-console"] } } });
     return p?.id;
+  } catch {
+    return undefined;
+  }
+}
+
+async function getInternalOrgId(): Promise<string | undefined> {
+  try {
+    const org = await db.organization.findUnique({ where: { slug: "amolos" } });
+    return org?.id;
   } catch {
     return undefined;
   }

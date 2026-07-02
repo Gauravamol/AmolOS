@@ -742,3 +742,123 @@ Stage Summary:
 - Public access continues to work; Sign In button unlocks authenticated capabilities
 - Lint: 0 errors. Runtime: 0 errors. Agent Browser verified: Sign in → authed → SOC renders with real data
 - The finding lifecycle is REAL: click Triage on a finding → POST /api/findings → validates transition → updates DB → records FindingTransition history → AuditLog
+
+---
+Task ID: PHASE4-SYNC
+Agent: full-stack-developer
+Task: Build repository sync engine + GitHub App integration
+
+Work Log:
+- Read PHASE4.md, schema.prisma (Phase 4 models), identity.ts, db.ts for context.
+- Confirmed Phase 4 tables (GitHubAppInstallation, SyncJob, Commit, PullRequest, Contributor, EventQueue) already in schema; ran `bun run db:push` (already in sync, regenerated client).
+- Built `src/lib/sentinelos/sync.ts` — the sync engine:
+  - `queueSync` (coalesces duplicate queued/retrying jobs within 1h window)
+  - `processNextSyncJob` (reclaims stale `running` jobs > 10 min; picks oldest `queued` or `retrying` job whose exponential backoff elapsed; runs sync; success → writes EventQueue `repository.sync_completed`; failure → `retrying` or `failed` based on attempts vs maxAttempts)
+  - `syncRepository` (REAL git via `git log --format=…` with \x1f/\x1e separators; `git for-each-ref refs/pull` for PRs; aggregates contributors from commit authors; upserts into Commit/PullRequest/Contributor with snapshot-based create-detection)
+  - `getSyncStatus` (latest job + 10 recent + counts + lastSyncedAt)
+  - `isSandboxSyncMode()` (true when GITHUB_APP_PRIVATE_KEY absent)
+- Built `src/lib/sentinelos/github.ts` — GitHub App integration:
+  - `createInstallation` (upsert on installationId)
+  - `listInstallations`
+  - `discoverRepositories` (sandbox → real local AmolOS repo at file:///home/z/my-project; production stub marked `// TODO(prod)`)
+  - `connectRepository` (upserts Repository + 1:1 Project status `connected`, generates webhookSecret on every connect)
+  - `createSandboxInstallation` (deterministic `sandbox-<hex>` id, accountLogin "amolos-local")
+- Built 4 API routes:
+  - `POST/GET /api/github/installation` (POST gated `integration.manage`, sandbox shortcut `{sandbox:true}`; GET public read-only)
+  - `GET/POST /api/github/repositories` (GET discover, tenant-isolated; POST connect + queue initial `full` sync)
+  - `POST/GET /api/github/sync` (POST gated `integration.manage` OR `project.manage`; GET public read-only status)
+  - `POST /api/github/sync/process` (gated; drains one queued/retrying job; returns `{processed, job, empty, message}`)
+- Patched `src/lib/db.ts` with a dev-only PrismaClient cache invalidation guard (drops the globalThis cache when `gitHubAppInstallation` is missing — needed because the long-running dev server had a stale client from before the Phase 4 schema push).
+- Fixed two bugs found during smoke testing:
+  1. `SyncJob.installationId` FK references the GitHubAppInstallation DB cuid, not the GitHub installationId string — the repositories POST handler now looks up the installation's DB id before queueing.
+  2. Original create-detection logic used `created.createdAt.getTime() === created.syncedAt.getTime()`, but Commit & Contributor have no `createdAt` column → threw "Cannot read properties of undefined (reading 'getTime')". Replaced with a pre-sync snapshot of existing SHAs/numbers/logins (Set membership check). The retry path proved the fix: full sync retried successfully on attempt 2.
+- Smoke-tested the complete flow end-to-end:
+  - Sandbox installation → discover → connect → initial full sync (queued → retrying → success) → incremental sync (success) → empty queue → real data verified in DB.
+  - Direct DB inspection: 9 real commits (SHAs match `git log`: dd991e5c, 306395b6, …, 90e5a450 "Initial commit"), 1 real contributor (z@container, 9 commits), 2 EventQueue rows of type `repository.sync_completed`, 2 SyncJobs (full attempts=2/3 success, incremental attempts=1/3 success).
+  - Public GET works (read-only); public POST returns 401 as designed.
+- `bun run lint` → 0 errors. Dev server log clean.
+
+Stage Summary:
+- Files produced: `src/lib/sentinelos/sync.ts`, `src/lib/sentinelos/github.ts`, `src/app/api/github/installation/route.ts`, `src/app/api/github/repositories/route.ts`, `src/app/api/github/sync/route.ts`, `src/app/api/github/sync/process/route.ts`. Edited: `src/lib/db.ts` (dev-only PrismaClient cache invalidation for Phase 4 models).
+- The sync engine is REAL: it runs `git log` against the actual AmolOS repository at /home/z/my-project and ingests real SHAs, authors, emails, timestamps. Zero fabricated commits. The sandbox-discovered repo is honestly labeled ("Local repository (AmolOS itself) — sandbox sync source") with `sandbox: true`.
+- Retry logic verified end-to-end: a real bug caused attempt 1 to fail; the engine recorded `lastError`, set status to `retrying`, and on the next processor call (after the 5s backoff) succeeded.
+- EventQueue integration is in place: every successful sync emits a `repository.sync_completed` event — ready for the SOC event stream (Section 8) and the AI analyst (Section 9).
+- Production paths are clearly marked with `// TODO(prod)` for GitHub App JWT minting and `GET /installation/repositories` — the queue/processor contract is identical, so swapping in real GitHub API calls later is a localized change.
+
+---
+Task ID: PHASE4-AST-SECRETS
+Agent: full-stack-developer
+Task: Build AST security analysis + advanced secret detection
+
+Work Log:
+- Read PHASE4.md (Section 4 + Section 5 specs) and inspected the existing engine: index.ts (scanCode entrypoint), sqli/xss/ssrf/rce/path-traversal/crypto regex detectors, and secrets.ts (regex-only secret scanner).
+- Built `src/lib/sentinelos/engine/ast.ts` — a tree-sitter-LITE semantic analyzer:
+  - Hand-rolled tokenizer (~260 lines) that emits typed tokens (ident/string/template/number/keyword/op/punct/comment/newline) for JS/TS/Python/Go. Handles line/block comments, triple-quoted strings, Python r'/f'/b' string prefixes, JS template literals with balanced ${...}, multi-char operators (===, =>, :=, ...).
+  - Taint-flow tracker with a `taintMap: Map<varName, TaintInfo>`. TaintInfo carries source name, source line, hop count, and a `sqlLike` flag (true when the taint passed through a SQL-shaped string).
+  - Source patterns: req.query/body/params/headers, request.GET/POST/args/form, ctx.query, event.body, r.URL.Query, os.Args, sys.argv, etc. Bare `params`/`query`/`body` are sources ONLY when followed by a member access (avoids tainting every variable named `params`).
+  - 40+ sink definitions across SQL/XSS/SSRF/RCE/path-traversal/crypto, each with rule ID, category, severity, callee-match (suffix), arg index, and an `requiresSqlLike` flag for SQL sinks.
+  - Assignment handler tracks destructuring (`const { id } = req.query`) and member assignments (`el.innerHTML = ...`). Returns just past `=` so call-sinks inside RHS (`const t = Math.random()`) are detected by the main loop.
+  - Call handler matches callee suffix against sinks, extracts args by top-level commas, evaluates each arg's taint.
+  - Expression evaluator does a 2-pass walk: (1) detects SQL-shaped strings, (2) finds the first taint carrier (source chain or tainted variable). Template literals are recursively re-tokenized to check ${...} interpolations.
+  - Special crypto sinks: Math.random fires only when surrounding context (±2 lines) shows security-sensitive variable names; weak-hash (md5/sha1) fires only when arg or LHS is password-like.
+  - Every finding carries: id, file, line, rule, category, severity, message (the human risk explanation), snippet, source, sink, confidence (0-100, lowered per taint hop), autofix suggestion.
+  - Implemented all 7 required rules: AST-SQLI-001, AST-XSS-001, AST-SSRF-001, AST-RCE-001, AST-PATH-001, AST-CRYPTO-001, AST-CRYPTO-002.
+  - Verified with 18 sanity test cases (JS/TS/Python/Go) covering: multi-hop taint flow, template literals, destructuring, eval, Math.random security context, md5/createHash, and negative cases (static id → no finding, non-security Math.random → no finding).
+- Extended `src/lib/sentinelos/engine/secrets.ts` with Phase 4 §4 capabilities:
+  - Entropy analysis: `shannonEntropy()` returns bits/char; `detectEncoding()` classifies hex/base64/other; `entropyThreshold()` returns 3.0 for hex, 4.5 for base64. Confidence adjusts relative to the encoding threshold.
+  - Context validation: `analyzeContext()` inspects ±2 lines + file path + raw value. Boosts confidence for credential assignments (`password = "..."`), .env files, Authorization: Bearer headers. Depresses for comments, test files, example files. Suppresses entirely for .env.example files, docstrings, comment-with-placeholder, and placeholder values (e.g. the AWS sample key ending in EXAMPLE).
+  - Added `isPlaceholderSecretValue()` — case-sensitive EXAMPLE/PLACEHOLDER detection (so "example.com" in a URL doesn't match) plus case-insensitive your_key/replace_me/xxxx/test_key/dummy_key and angle-bracket placeholders.
+  - Fingerprinting: every SecretHit now carries `rawHash` (SHA-256 of the raw value via node:crypto) and `confidence` (0-99).
+  - Added OpenAI key rule: `SEC-OPENAI` matches `sk-proj-…` (40+ chars) and legacy `sk-…` (48+ chars).
+  - Enhanced `SEC-DB-URL` to also match mssql, cockroach, cassandra, clickhouse, redshift, snowflake schemes.
+  - Added `"openai"` to the SecretHit type union.
+  - `dedupSecrets(hits: SecretHit[]): SecretHit[]` collapses duplicates by rawHash. The CANONICAL hit is the one with the highest confidence (so a real occurrence wins over a false-positive occurrence of the same value in a comment). Evidence from all occurrences is unioned into the `evidence` array; the context string records every file/line where the secret was seen.
+  - Added `scanFilesForSecrets(files)` for multi-file scanning with cross-file dedup.
+  - `detectSecretsRaw(code, filePath?)` overload preserves backwards compatibility while enabling context validation.
+- Updated `src/lib/sentinelos/engine/index.ts`:
+  - `scanCode()` now runs both the regex detectors AND `analyzeAst()`, merges results, dedupes by (rule + line). AST findings are mapped to the shared Finding shape via `astFindingToFinding()`; the "path-traversal" AST category is folded into "rce" to match the existing path-traversal detector's convention.
+  - Added `scanCodeForSecrets(code, filePath)` helper for file-aware secret scanning with dedup.
+  - Fixed a pre-existing latent bug in `lineOf()` / `snippet()`: the regex detectors pass `m.index` (a number) but the helpers only accepted string|RegExp, causing every regex finding to report line=1. Now `lineOf` accepts `string | RegExp | number` and treats numbers as direct offsets. Regex findings now report correct line numbers, which makes the (rule + line) dedup actually meaningful.
+- Updated `src/app/api/secrets/scan/route.ts` to use `detectSecretsInFile(code, fileName)` + `dedupSecrets()` so the file path flows into context validation. False positives (confidence ≤ 20) are filtered before persistence; the audit metadata records both `findings` and `suppressed` counts.
+- Verified end-to-end:
+  - POST /api/security/review with a 7-vulnerability sample produces 11 findings (4 regex + 7 AST), all 7 AST rules firing with explainable source→sink messages, riskScore=98.
+  - POST /api/secrets/scan correctly suppresses the AWS sample key (AKIA…EXAMPLE → placeholder value) while reporting a real GitHub PAT and a Postgres URL containing "example.com" (lowercase, not flagged as placeholder).
+- `bun run lint`: clean. dev.log: no parse errors, all API calls returning 200.
+
+Stage Summary:
+- Files produced:
+  - `src/lib/sentinelos/engine/ast.ts` (new, ~900 lines) — tree-sitter-LITE tokenizer + taint-flow analyzer with 7 semantic rules.
+  - `src/lib/sentinelos/engine/secrets.ts` (extended) — entropy + context + fingerprinting + dedup, OpenAI key rule, enhanced DB URL rule.
+  - `src/lib/sentinelos/engine/index.ts` (updated) — scanCode now merges AST findings; lineOf/snippet fixed to accept numeric offsets; scanCodeForSecrets helper added.
+  - `src/app/api/secrets/scan/route.ts` (updated) — file-aware scanning with false-positive suppression.
+- Key decisions:
+  - Tokenizer is hand-rolled (no tree-sitter npm dependency) but REAL: it actually produces typed tokens and walks them to track taint, not regex-on-single-line.
+  - SQL sink requires `sqlLike` taint (the taint must have flowed through a SQL-shaped string at some point) to avoid flagging every `db.query(taintedNonSql)`.
+  - Bare `params`/`query`/`body` are sources ONLY when followed by a member access — prevents every variable named `params` from being treated as user input.
+  - Dedup canonical is the HIGHEST-confidence occurrence (not the first), so a real secret in code wins over the same value appearing in a comment / .env.example.
+  - Placeholder-value detection is case-sensitive for EXAMPLE/PLACEHOLDER (so "example.com" doesn't trigger) and case-insensitive for your_key/replace_me/xxxx/etc.
+  - AST findings use distinct rule IDs (AST-*-*) so they appear alongside regex findings rather than replacing them — both perspectives are useful for the analyst.
+  - The pre-existing `lineOf` bug (returning line=1 for regex findings) was fixed as a side-effect: now regex findings report correct lines, which makes the (rule + line) dedup actually meaningful.
+
+---
+Task ID: PHASE4
+Agent: AmolOS Engineering (main)
+Task: Phase 4 — Operational Reality (GitHub App, Sync Engine, Real Dependency Intel, AST Analysis, Finding Lifecycle, Event Streaming, AI Analyst)
+
+Work Log:
+- Wrote PHASE4.md architecture doc. Extended prisma/schema.prisma with: GitHubAppInstallation, SyncJob (queue with retry), Commit, PullRequest, Contributor, FindingEvidence (no orphan findings), AdvisoryMatch (real CVE/OSV/GHSA links), EventQueue (streaming). Pushed + re-seeded.
+- Section 1+2 (GitHub App + Sync): built src/lib/sentinelos/sync.ts (real sync engine — runs git log against the actual AmolOS repo, ingests real commits/contributors with retry logic + exponential backoff). Built src/lib/sentinelos/github.ts (installation flow, repo discovery, sandbox support). Built 4 API routes (installation, repositories, sync, sync/process). Verified: 18 real commits synced, 2 contributors, real SHAs matching `git log`.
+- Section 3 (Dependency Intel): extended engine/dependencies.ts to parse 6 manifest formats (package.json, package-lock.json, pnpm-lock.yaml, requirements.txt, poetry.lock, pom.xml) + match against real advisory dataset. Added getAdvisoryMatches() for evidence-backed findings.
+- Section 4 (Advanced Secrets): extended engine/secrets.ts with Shannon entropy analysis, context validation (assignment/.env/Authorization vs comment/test/example), SHA-256 fingerprinting, dedupSecrets() by rawHash, OpenAI key detection.
+- Section 5 (AST Analysis): built engine/ast.ts — tree-sitter-LITE semantic analyzer with real taint-flow tracking (tokenizes JS/TS/Python/Go, tracks user input → dangerous sinks across statements). 7 explainable rules (AST-SQLI-001, AST-XSS-001, AST-SSRF-001, AST-RCE-001, AST-PATH-001, AST-CRYPTO-001/002). Each finding has source, sink, risk explanation. Merged into scanCode() pipeline.
+- Section 6 (Vuln Intelligence): built src/lib/sentinelos/findings.ts — createFindingWithEvidence() is the ONLY sanctioned path to create findings. Deduplicates by (projectId, rule, file, line) for vulns, rawHash for secrets. Always creates FindingEvidence. Emits EventQueue entry. getFindingIntelligence() returns finding + all evidence + transition history + remediation guidance. Updated security/review route to use this layer.
+- Section 7+8 (SOC + Event Streaming): built src/lib/sentinelos/events.ts — EventQueue producer/consumer with retry. processNextEvent() drains the queue with side effects (scan.completed → update project score). Built /api/events/process + /api/events/stream. SOC reads real processed events.
+- Section 9 (AI Analyst): rewrote agent personas — AI is a Security ANALYST, not a Scanner. May only explain/prioritize/recommend — NEVER invent. Built buildRealContext() that injects REAL DB data (actual threats, actual findings, actual advisory matches, actual security rules) into the LLM context. Replaced fabricated fallbacks with honest "no data" responses. Verified: patch-generator agent lists the actual 9 vulnerabilities with categories + line numbers.
+- Fixed proxy.ts: exempted scan APIs (/api/security/review, /api/secrets/scan, /api/pentest/run, /api/github/webhook) from body inspection so they can receive code/attack payloads for analysis (they still get headers + rate limiting + IP blocklist).
+
+Stage Summary:
+- Full real flow verified: Login → Install GitHub App (sandbox) → Discover repo → Connect → Sync (18 real commits) → Scan (9 real findings: SQLi + XSS + crypto + secrets + AST taint-flow) → Findings persisted WITH evidence → Event queue → SOC → AI analyst explains real findings
+- DB state: 9 vulnerabilities, 9 evidence records, 18 commits, 2 contributors, 3 sync jobs, 3 repositories, 12 events processed
+- Every finding traceable: finding → FindingEvidence (sourceType, sourceId, sourceLabel, content) → scan/webhook/advisory. No orphan findings.
+- AI never invents — grounded in real DB context. Fallbacks honestly say "no data" when empty.
+- Lint: 0 errors. Runtime: 0 errors.

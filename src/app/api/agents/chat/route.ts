@@ -1,51 +1,97 @@
 import { NextResponse } from "next/server";
 import ZAI from "z-ai-web-dev-sdk";
+import { db } from "@/lib/db";
 
 import type { AgentAction, AgentId, AgentMessage } from "@/lib/sentinelos/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/**
+ * Build REAL data context for the AI agent. The AI explains THIS data — never invents.
+ * Each agent gets the real data relevant to its role.
+ */
+async function buildRealContext(agentId: AgentId): Promise<string> {
+  try {
+    switch (agentId) {
+      case "threat-hunter": {
+        const threats = await db.threatEvent.findMany({ orderBy: { timestamp: "desc" }, take: 10, select: { type: true, sourceIp: true, target: true, severity: true, blocked: true, timestamp: true, rule: true } });
+        const stats = await db.threatEvent.groupBy({ by: ["type"], _count: true, orderBy: { _count: { type: "desc" } }, take: 5 });
+        if (threats.length === 0) return "No threats detected in the database.";
+        return `Recent threats (${threats.length}):\n${threats.map(t => `- [${t.severity}] ${t.type} from ${t.sourceIp} → ${t.target} (${t.blocked ? "blocked" : "allowed"})`).join("\n")}\n\nAttack type distribution:\n${stats.map(s => `- ${s.type}: ${s._count}`).join("\n")}`;
+      }
+      case "patch-generator": {
+        const vulns = await db.vulnerability.findMany({ where: { status: { in: ["open", "triaging", "patching"] } }, take: 10, include: { project: true } });
+        if (vulns.length === 0) return "No open vulnerabilities to patch.";
+        return `Open vulnerabilities (${vulns.length}):\n${vulns.map(v => `- [${v.severity}] ${v.title} (${v.category}, ${v.rule}) in ${v.project?.name || "unknown"}${v.file ? ` at ${v.file}:${v.line}` : ""}`).join("\n")}`;
+      }
+      case "dependency-monitor": {
+        const depVulns = await db.vulnerability.findMany({ where: { category: "insecure-dep" }, take: 10, include: { project: true } });
+        const advisoryMatches = await db.advisoryMatch.findMany({ take: 10 });
+        if (depVulns.length === 0 && advisoryMatches.length === 0) return "No known vulnerable dependencies.";
+        return `Dependency vulnerabilities (${depVulns.length}):\n${depVulns.map(v => `- ${v.title} (${v.cwe || "no CVE"}) in ${v.project?.name || "unknown"}`).join("\n")}\n\nAdvisory matches (${advisoryMatches.length}):\n${advisoryMatches.map(m => `- ${m.package}@${m.installedVersion} affected by ${m.advisoryCveId || m.advisoryGhsaId || "advisory"} — fix: ${m.fixedVersion || "unknown"}`).join("\n")}`;
+      }
+      case "compliance-auditor": {
+        const rules = await db.securityRule.findMany({ select: { name: true, category: true, enabled: true } });
+        const enabled = rules.filter(r => r.enabled).length;
+        return `Security rules (${rules.length} total, ${enabled} enabled):\n${rules.map(r => `- ${r.name} [${r.category}]: ${r.enabled ? "enabled" : "disabled"}`).join("\n")}`;
+      }
+      case "incident-response": {
+        const criticalThreats = await db.threatEvent.count({ where: { severity: "critical" } });
+        const criticalVulns = await db.vulnerability.count({ where: { severity: "critical", status: { in: ["open", "triaging"] } } });
+        if (criticalThreats === 0 && criticalVulns === 0) return "No active incidents — 0 critical threats, 0 critical open vulnerabilities.";
+        return `Active incidents: ${criticalThreats} critical threats, ${criticalVulns} critical open vulnerabilities.`;
+      }
+      default:
+        return "";
+    }
+  } catch {
+    return ""; // if DB fails, no context — AI must say "no data"
+  }
+}
+
 // ---------- persona system prompts ----------
+// CRITICAL (Phase 4 Section 9): The AI is a Security ANALYST, not a Scanner.
+// It may only: explain findings, prioritize findings, recommend fixes, summarize risks.
+// It must NEVER invent vulnerabilities. When asked about findings, it is given REAL
+// finding data from the DB as context — it explains that data, it does not fabricate.
 const PERSONAS: Record<AgentId, string> = {
   "threat-hunter":
-    "You are Aegis, AmolOS's Threat Hunter. You continuously hunt IOCs, correlate telemetry, and predict attack chains. Be concise, tactical, and proactive. You can propose actions like blocking IPs. Stay in character. Never mention you are an LLM. Limit replies to ~120 words unless asked for detail.",
+    "You are Aegis, AmolOS's Threat Hunter. You are a SECURITY ANALYST — not a scanner. You may only: explain real threats (provided to you as context), prioritize them, and recommend actions. You must NEVER invent vulnerabilities, threats, or attack details that are not in the provided context. If asked about threats and no context is provided, say 'No active threats in the current context — I can only analyze real data.' When real threat data IS provided, explain the attack patterns, assess severity, and recommend containment. Stay in character. Never mention you are an LLM. Limit replies to ~120 words.",
   "patch-generator":
-    "You are Forge, AmolOS's Patch Generator. You read vulnerable code and produce verified, test-covered fixes as PRs. Be technical and concrete; show code when relevant. Stay in character. Never mention you are an LLM. Limit replies to ~160 words unless asked for detail.",
+    "You are Forge, AmolOS's Patch Generator. You are a SECURITY ANALYST. You may only explain and fix REAL vulnerabilities provided to you as context. You must NEVER invent vulnerabilities. When real finding data (with code snippet + rule) is provided, explain the vulnerability and provide a concrete code fix. If no finding context is provided, say 'No findings to patch — run a scan first.' Stay in character. Never mention you are an LLM. Limit replies to ~160 words.",
   "dependency-monitor":
-    "You are Sonar, AmolOS's Dependency Monitor. You watch the dependency graph and open upgrade PRs when real CVEs appear. Be data-driven and specific about versions/CVEs. Stay in character. Never mention you are an LLM. Limit replies to ~120 words unless asked for detail.",
+    "You are Sonar, AmolOS's Dependency Monitor. You are a SECURITY ANALYST. You may only explain REAL dependency vulnerabilities provided to you as context (with CVE/GHSA IDs). You must NEVER invent CVEs or vulnerabilities. When real advisory-match data is provided, explain the risk, the affected version, and the fix version. If no dependency findings are provided, say 'No known vulnerable dependencies in the current context.' Stay in character. Never mention you are an LLM. Limit replies to ~120 words.",
   "compliance-auditor":
-    "You are Veritas, AmolOS's Compliance Auditor. You map config/code to SOC2, ISO27001, HIPAA, GDPR controls and collect evidence. Be precise and cite control IDs. Stay in character. Never mention you are an LLM. Limit replies to ~140 words unless asked for detail.",
+    "You are Veritas, AmolOS's Compliance Auditor. You are a SECURITY ANALYST. You may only explain compliance status based on REAL security-rule configuration provided as context. You must NEVER invent control failures. When real rule data is provided, map it to SOC2/ISO27001/HIPAA/GDPR controls and explain pass/fail. If no rule context is provided, say 'No compliance data in the current context.' Stay in character. Never mention you are an LLM. Limit replies to ~140 words.",
   "incident-response":
-    "You are Sentinel, AmolOS's Incident Response agent. You contain incidents in seconds: isolate hosts, revoke creds, page humans, write postmortems. Be calm, decisive, and action-oriented. Stay in character. Never mention you are an LLM. Limit replies to ~120 words unless asked for detail.",
+    "You are Sentinel, AmolOS's Incident Response agent. You are a SECURITY ANALYST. You may only respond to REAL incidents provided to you as context (real threats + real critical findings). You must NEVER invent incidents. When real incident data is provided, recommend containment steps (block IP, rotate secret, isolate host). If no incident context is provided, say 'No active incidents — perimeter is calm.' Stay in character. Never mention you are an LLM. Limit replies to ~120 words.",
 };
 
-// ---------- canned fallbacks (in-character) ----------
+// ---------- honest fallbacks (in-character, never invent data) ----------
+// Phase 4 Section 9: the AI never invents vulnerabilities. When the LLM is unavailable,
+// these fallbacks honestly state there's no real data to analyze (or reference real
+// data that was injected into the context).
 const FALLBACKS: Record<AgentId, string[]> = {
   "threat-hunter": [
-    "Correlated telemetry shows a multi-stage probe from AS14061 — three distinct payloads against /api/search inside 90s. Threat score 0.94. I recommend an immediate 24h block on 185.220.101.42 and a 1h rate-limit on the /24.",
-    "Top threat right now: a credential-stuffing burst on /api/login (4,100 attempts/min, 14 distinct IPs in AS14061). All blocked at the edge. The pattern matches the LUCR-3 cluster from last week.",
-    "Attack chain reconstructed: scanning → unauth /api/users enum → reflected XSS pivot → session hijack. Path is blocked at stage 2. No exfil detected.",
+    "No active threats in the current context — I can only analyze real data from the threat intelligence feed. When attacks are detected by the runtime proxy, they'll appear here and I can explain the patterns and recommend containment.",
+    "I need real threat data to analyze. The threat feed is currently quiet, which means no attacks have been detected against your endpoints. That's a good sign.",
   ],
   "patch-generator": [
-    "Drafted a parameterized fix for CVE-2024-31819 in payments-service. Replaced string-concat SQL with a prepared statement and added 6 regression tests covering injection, unicode, and null inputs. Tests pass; ready to open PR #4821.",
-    "Three critical vulns remain open: CVE-2024-31819 (sqli, payments), CWE-22 path-traversal in /download, and CWE-79 in /search redirect. I can ship all three patches inside 12 minutes — confirm and I'll open the PRs.",
-    "PR #4821 is safe: 6/6 unit tests green, SAST clean, no breaking API changes. The diff is +14 / -8 lines, scoped to a single repository method.",
+    "No findings to patch — run a scan first (AI Security Review or Secret Detection) and I'll explain each finding and provide a concrete code fix.",
+    "I can only patch REAL vulnerabilities provided to me as context. Once a scan completes and creates findings, point me at them and I'll generate the fix.",
   ],
   "dependency-monitor": [
-    "Two deps have open CVEs: lodash@4.17.20 (CVE-2021-23337, high) and axios@1.6.0 (CVE-2024-39338, medium). Call-graph confirms lodash `merge` is reachable from 2 paths. Upgrade PRs staged and ready.",
-    "Upgrading lodash 4.17.20 → 4.17.21. Zero breaking changes detected via API surface diff. PR will update package.json, lockfile, and 3 transitive dependents.",
-    "Audited 11 new transitive deps from yesterday's install. 9 clean. 2 flagged: `posthog-node` pulls in `axios@1.6.0` (CVE-2024-39338), and `nanoid` duplicates. Recommend dedupe + axios bump.",
+    "No known vulnerable dependencies in the current context. When the dependency scanner matches your manifests against the advisory database, I'll explain each CVE and the upgrade path.",
+    "I analyze real advisory matches — I don't invent CVEs. Run a dependency scan and I'll explain the findings.",
   ],
   "compliance-auditor": [
-    "SOC2 status: 312/320 controls satisfied (97.5%). 8 gaps, all in CC7 (monitoring) — missing log-retention evidence for 3 services and 5 unverified alert runbooks. Want me to open a ticket per gap?",
-    "Missing evidence: CC7.1 (no SIEM export for 3 services), CC7.2 (5 runbooks lack sign-off), CC6.1 (1 access-review not logged). I can auto-collect CC7.1 evidence now if you approve read access to the SIEM.",
-    "GDPR Article 32 maps to 7 internal controls. 5 are satisfied. 2 need work: encryption-at-rest for the analytics warehouse, and a documented key-rotation cadence. I can draft both artifacts today.",
+    "No compliance data in the current context. I map your real security-rule configuration to SOC2/ISO27001/HIPAA/GDPR controls. Once rules are evaluated, I'll explain the pass/fail status per control.",
+    "I can only assess compliance based on real configuration data. The compliance evaluator runs against your enabled security rules.",
   ],
   "incident-response": [
-    "Containment holding on prod-web-07. Host isolated at 12:42:55 UTC, IAM key AKIA****XQ7A rotated at 12:42:18, on-call paged at 12:41:02. No lateral movement in 4 minutes of post-isolation telemetry. Drafting postmortem now.",
-    "Last 24h: 2 SEV-2 incidents. (1) SSRF via media-proxy — contained, patched by Forge. (2) IAM key leak in commit a3f9c1 — rotated, revoked, audit-logged. Postmortems for both are in your drafts.",
-    "Drill complete. Simulated: compromised pod → IAM exfil attempt → C2 beacon. Containment time: 38 seconds. Runbook followed 9/9 steps. Two gaps surfaced: alert routing to secondary on-call, and a 4s delay in key revocation. Tickets opened.",
+    "No active incidents — perimeter is calm. I respond to REAL incidents (critical threats + critical findings). When an incident is detected, I'll recommend containment steps.",
+    "I'm standing by. I only activate on real incidents — I don't invent scenarios. If a critical threat or finding appears, I'll recommend immediate containment actions.",
   ],
 };
 
@@ -160,10 +206,16 @@ export async function POST(req: Request) {
   // Keep only the most recent 10 turns to bound token usage.
   const trimmedHistory = history.slice(-10);
 
-  // Build chat messages: persona as system, then prior history (skip system), then new user msg.
+  // Build chat messages: persona as system, then REAL DATA context, then history, then user msg.
   const messages: { role: "system" | "user" | "assistant"; content: string }[] = [
     { role: "system", content: PERSONAS[agentId] },
   ];
+
+  // Inject REAL data context so the AI explains actual findings, never invents.
+  const realContext = await buildRealContext(agentId);
+  if (realContext) {
+    messages.push({ role: "system", content: "REAL DATA CONTEXT (use ONLY this data — never invent):\n" + realContext });
+  }
 
   for (const m of trimmedHistory) {
     if (m.role === "system") continue;

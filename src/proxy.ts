@@ -59,9 +59,19 @@ export async function proxy(req: NextRequest) {
   }
 
   // 3. Request inspection (the real rules engine)
-  // Read body for POST/PUT/PATCH (must clone so the route handler still can)
+  // NOTE: Some API routes legitimately receive code/attack payloads for scanning.
+  // These routes are exempt from BODY inspection (they still get headers + rate limit + IP blocklist).
+  // The route handlers themselves are responsible for sanitizing their inputs.
+  const BODY_INSPECTION_EXEMPT = [
+    "/api/security/review",   // receives code containing vuln patterns for analysis
+    "/api/secrets/scan",      // receives code containing secret patterns
+    "/api/pentest/run",       // receives attack payloads for self-scan
+    "/api/github/webhook",    // receives GitHub payloads (may contain code diffs)
+  ];
+  const isBodyExempt = BODY_INSPECTION_EXEMPT.some((p) => pathname.startsWith(p));
+
   let bodyStr = "";
-  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
+  if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !isBodyExempt) {
     try {
       const cloned = req.clone();
       bodyStr = await cloned.text();

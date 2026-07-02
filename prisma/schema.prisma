@@ -119,6 +119,7 @@ model Organization {
   workspaces  Workspace[]
   projects    Project[]
   repositories Repository[]
+  installations GitHubAppInstallation[]
   apiKeys     ApiKey[]
   sdkConfigs  SdkConfig[]
   roles       Role[]
@@ -258,6 +259,10 @@ model Repository {
 
   projects        Project[]
   webhookEvents   WebhookEvent[]
+  syncJobs        SyncJob[]
+  commits         Commit[]
+  pullRequests    PullRequest[]
+  contributors    Contributor[]
 
   @@unique([organizationId, fullName])
 }
@@ -496,7 +501,156 @@ model Advisory {
   vulnerableRange  String
   fixedVersion     String?
   summary          String
+  source           String   @default("ghsa") // ghsa | osv | nvd
+  publishedAt      DateTime?
   updatedAt        DateTime @default(now())
 
   @@index([package])
+  @@index([cveId])
+}
+
+// ============================================================
+// Phase 4: GitHub App Installations + Sync Engine + Repo Metadata
+// ============================================================
+
+/// A GitHub App installation linked to an organization.
+model GitHubAppInstallation {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  installationId  String       @unique // GitHub's installation id
+  accountLogin    String       // the GitHub account (org/user) that installed it
+  accountType     String       @default("Organization") // Organization | User
+  accountAvatar   String?
+  permissions     String?      // JSON of granted permissions
+  repositoriesSelectedAt DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  syncJobs        SyncJob[]
+}
+
+/// A synchronization run for a repository. The queue the processor drains.
+model SyncJob {
+  id              String    @id @default(cuid())
+  repositoryId    String
+  repository      Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  installationId  String?
+  installation    GitHubAppInstallation? @relation(fields: [installationId], references: [id], onDelete: SetNull)
+  type            String    @default("incremental") // full | incremental
+  status          String    @default("queued") // queued | running | success | failed | retrying
+  attempts        Int       @default(0)
+  maxAttempts     Int       @default(3)
+  lastError       String?
+  stats           String?   // JSON: { commitsAdded, prsAdded, contributorsAdded, ... }
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([status])
+  @@index([repositoryId])
+}
+
+/// Synced commit metadata.
+model Commit {
+  id           String   @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  sha          String
+  message      String
+  author       String
+  authorEmail  String?
+  authoredAt   DateTime
+  additions    Int      @default(0)
+  deletions    Int      @default(0)
+  syncedAt     DateTime @default(now())
+
+  @@unique([repositoryId, sha])
+  @@index([repositoryId])
+}
+
+/// Synced pull request metadata.
+model PullRequest {
+  id           String    @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  number       Int
+  title        String
+  state        String    // open | closed | merged
+  author       String
+  body         String?
+  mergedAt     DateTime?
+  closedAt     DateTime?
+  createdAt    DateTime
+  syncedAt     DateTime  @default(now())
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId])
+}
+
+/// Synced contributor.
+model Contributor {
+  id           String   @id @default(cuid())
+  repositoryId String
+  repository   Repository @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  login        String
+  commits      Int      @default(0)
+  avatarUrl    String?
+  syncedAt     DateTime @default(now())
+
+  @@unique([repositoryId, login])
+  @@index([repositoryId])
+}
+
+// ============================================================
+// Phase 4: Finding Evidence — no orphan findings, full traceability
+// ============================================================
+
+/// Every finding links to one or more evidence records.
+/// A finding with no evidence is invalid — enforced at the repo layer.
+model FindingEvidence {
+  id           String   @id @default(cuid())
+  findingType  String   // vulnerability | secret
+  findingId    String
+  sourceType   String   // scan | webhook | advisory | manual | ast
+  sourceId     String?  // scan id / webhook event id / advisory id
+  sourceLabel  String   // human-readable, e.g. "Dependency scan · package.json"
+  content      String   // the actual code snippet / payload / advisory text
+  timestamp    DateTime @default(now())
+
+  @@index([findingType, findingId])
+}
+
+/// When a dependency matches an advisory, this records the real match.
+model AdvisoryMatch {
+  id              String   @id @default(cuid())
+  findingId       String   // the Vulnerability id
+  advisoryId      String?  // the Advisory id
+  advisoryCveId   String?
+  advisoryGhsaId  String?
+  package         String
+  installedVersion String
+  vulnerableRange String
+  fixedVersion    String?
+  source          String   @default("ghsa") // ghsa | osv | nvd
+  matchedAt       DateTime @default(now())
+
+  @@index([findingId])
+  @@index([package])
+}
+
+/// Event queue for the streaming architecture (Section 8).
+model EventQueue {
+  id          String    @id @default(cuid())
+  type        String    // repository.push | repository.pr | scan.completed | finding.created | threat.detected
+  payload     String    // JSON
+  status      String    @default("queued") // queued | processing | processed | failed
+  attempts    Int       @default(0)
+  maxAttempts Int       @default(3)
+  lastError   String?
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status])
+  @@index([type])
 }

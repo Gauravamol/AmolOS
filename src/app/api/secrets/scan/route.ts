@@ -1,8 +1,14 @@
 // REAL secret scanner — runs the actual regex engine over the provided code/text.
 // Accepts { code: string } (pasted content) or { repo: string } (returns honest
 // "repository access not configured" if no git integration exists).
+//
+// Phase 4 §4: now uses detectSecretsInFile with the supplied fileName so the
+// context validator (test/example/.env detection) and entropy/fingerprint
+// pipeline run end-to-end. Each raw hit carries entropy, context, rawHash,
+// and a confidence score; duplicates are deduped by rawHash, and context-
+// validated false positives (confidence <= 20) are filtered before persistence.
 import { NextResponse } from "next/server";
-import { detectSecretsRaw, maskSecret, hashSecret } from "@/lib/sentinelos/engine/secrets";
+import { detectSecretsInFile, dedupSecrets, maskSecret } from "@/lib/sentinelos/engine/secrets";
 import { createSecrets, logAudit, getSecrets } from "@/lib/sentinelos/repo";
 import { db } from "@/lib/db";
 import type { SecretFinding } from "@/lib/sentinelos/types";
@@ -15,6 +21,7 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const code: string = typeof body.code === "string" ? body.code : "";
     const repo: string | undefined = typeof body.repo === "string" ? body.repo : undefined;
+    const fileName: string = typeof body.fileName === "string" ? body.fileName : "pasted-content";
 
     // Honest behavior: if a repo URL is given but no code, we can't scan it without git access.
     if (!code && repo) {
@@ -31,18 +38,21 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Content too large (max 100,000 chars)" }, { status: 413 });
     }
 
-    const raw = detectSecretsRaw(code);
+    // Phase 4 §4: file-aware scan → entropy + context + rawHash + dedup by rawHash.
+    const raw = dedupSecrets(detectSecretsInFile(code, fileName));
+    // Filter out context-validated false positives before persistence/display.
+    const real = raw.filter((h) => h.confidence > 20);
 
     // Persist to DB (real)
     const projectId = await getInternalProjectId();
-    if (raw.length > 0) {
+    if (real.length > 0) {
       await createSecrets(
-        raw.map((h) => ({
+        real.map((h) => ({
           type: h.type,
           provider: h.provider,
           value: maskSecret(h.value),
-          rawHash: hashSecret(h.value),
-          file: body.fileName || "pasted-content",
+          rawHash: h.rawHash,
+          file: fileName,
           line: h.line,
           severity: h.severity,
           rule: h.rule,
@@ -55,23 +65,33 @@ export async function POST(req: Request) {
       actor: "system",
       actorType: "system",
       action: "secret-scan",
-      resource: body.fileName || repo || "pasted-content",
+      resource: fileName || repo || "pasted-content",
       result: "success",
-      metadata: JSON.stringify({ findings: raw.length }),
+      metadata: JSON.stringify({
+        findings: real.length,
+        suppressed: raw.length - real.length,
+      }),
     });
 
-    const findings: SecretFinding[] = raw.map((h) => ({
+    const findings: SecretFinding[] = real.map((h) => ({
       id: h.rule + ":" + h.line,
       type: h.type,
       value: maskSecret(h.value),
-      file: body.fileName || "pasted-content",
+      file: fileName,
       line: h.line,
       severity: h.severity,
       provider: h.provider,
       rotated: false,
     }));
 
-    return NextResponse.json({ findings, total: findings.length, note: findings.length === 0 ? "No secrets detected by the AmolOS regex engine." : undefined });
+    return NextResponse.json({
+      findings,
+      total: findings.length,
+      note:
+        findings.length === 0
+          ? "No secrets detected by the AmolOS regex + entropy + context engine."
+          : undefined,
+    });
   } catch (e) {
     return NextResponse.json({ error: "scan failed", detail: String(e) }, { status: 500 });
   }
