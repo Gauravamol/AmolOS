@@ -9,8 +9,9 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
-    // HARD-disable in production — never allow dev-login outside development.
-    if (process.env.NODE_ENV === "production") {
+    // Production guard: block by default, but allow explicit opt-in via ALLOW_DEV_LOGIN=true
+    // (for sandbox/preview environments that run with NODE_ENV=production).
+    if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEV_LOGIN !== "true") {
       return NextResponse.json({ error: "Not available" }, { status: 403 });
     }
     // If real OAuth is configured, refuse dev-login (force the real flow).

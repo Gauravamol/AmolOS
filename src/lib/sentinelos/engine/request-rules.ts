@@ -93,17 +93,50 @@ export function inspectRequest(opts: {
     threats.push({ type: "bot", rule: "BOT-REQ-02", severity: "low", payload: userAgent.slice(0, 300), field: "user-agent", blocked: false });
   }
 
-  // CSRF: state-changing request with a mismatched/missing Origin
+  // CSRF: state-changing request with a mismatched/missing Origin.
+  // Proxy-aware: treat as same-origin if Origin host matches ANY of:
+  //   - the Host header, OR
+  //   - the X-Forwarded-Host header (the real public host behind the proxy), OR
+  //   - any entry in TRUSTED_ORIGINS env var (comma-separated full URLs or hosts).
+  // Only flag CSRF-REQ-02 (blocked=true) when Origin matches NONE of these.
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
     const origin = headers["origin"];
     const host = headers["host"];
+    const forwardedHost = headers["x-forwarded-host"];
     if (!origin) {
       threats.push({ type: "csrf", rule: "CSRF-REQ-01", severity: "medium", payload: `${method} with no Origin header`, field: "origin", blocked: false });
-    } else if (host && origin) {
+    } else {
       try {
         const o = new URL(origin);
-        if (o.host !== host) {
-          threats.push({ type: "csrf", rule: "CSRF-REQ-02", severity: "high", payload: `Origin ${origin} != Host ${host}`, field: "origin", blocked: true });
+        const originHost = o.host; // e.g. "preview-chat-xxx.space-z.ai"
+        // Build the set of trusted hosts
+        const trustedHosts = new Set<string>();
+        if (host) trustedHosts.add(host);
+        if (forwardedHost) {
+          // X-Forwarded-Host can contain multiple comma-separated values; take the first
+          trustedHosts.add(forwardedHost.split(",")[0].trim());
+        }
+        // TRUSTED_ORIGINS env: comma-separated, each can be a full URL or just a host
+        const trustedOriginsEnv = process.env.TRUSTED_ORIGINS;
+        if (trustedOriginsEnv) {
+          for (const entry of trustedOriginsEnv.split(",")) {
+            const trimmed = entry.trim();
+            if (!trimmed) continue;
+            try {
+              // If it's a full URL, extract the host
+              if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+                trustedHosts.add(new URL(trimmed).host);
+              } else {
+                trustedHosts.add(trimmed);
+              }
+            } catch {
+              trustedHosts.add(trimmed);
+            }
+          }
+        }
+        // Only block if Origin host matches NONE of the trusted hosts
+        if (!trustedHosts.has(originHost)) {
+          threats.push({ type: "csrf", rule: "CSRF-REQ-02", severity: "high", payload: `Origin ${origin} not in trusted hosts [${[...trustedHosts].join(", ")}]`, field: "origin", blocked: true });
         }
       } catch {
         // ignore malformed origin

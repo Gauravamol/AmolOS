@@ -9,6 +9,7 @@ import {
   Search, Bell, Menu, X, ChevronRight, Activity, Shield, Command, LogIn, LogOut,
 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 const NAV: { id: ModuleId; label: string; icon: any; short: string }[] = [
   { id: "overview", label: "Overview", icon: LayoutDashboard, short: "Home" },
@@ -276,8 +277,19 @@ function UserMenu({ identity, loading, onAuthChange }: { identity: any; loading:
       if (r.ok) {
         onAuthChange();
         window.location.reload();
+      } else {
+        // Show the error — don't silently fail
+        let msg = `Sign in failed (${r.status})`;
+        try {
+          const body = await r.json();
+          if (body.error) msg = body.error;
+          else if (body.detail) msg = body.detail;
+        } catch { /* response wasn't JSON */ }
+        toast.error("Sign in failed", { description: msg });
       }
-    } catch { /* ignore */ }
+    } catch (e) {
+      toast.error("Sign in failed", { description: String(e) });
+    }
     setSigningIn(false);
   };
 
