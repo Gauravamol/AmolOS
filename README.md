@@ -44,6 +44,40 @@ No changes needed — `bun run db:push` creates the schema.
 > array columns). The schema uses `String` for all enum-like fields to stay
 > portable across both providers.
 
+## GitHub App Integration
+
+AmolOS supports real GitHub App integration for repository sync. When configured,
+the platform discovers real repositories, syncs real commits/PRs/contributors
+via the GitHub API, and receives real webhook events.
+
+### Configuration
+
+Set these env vars to enable real GitHub App integration:
+
+```env
+GITHUB_APP_ID=              # Your GitHub App ID (numeric)
+GITHUB_APP_PRIVATE_KEY=     # PEM private key (supports \n-escaped single-line)
+GITHUB_APP_CLIENT_ID=       # OAuth client ID
+GITHUB_APP_CLIENT_SECRET=   # OAuth client secret
+GITHUB_APP_WEBHOOK_SECRET=  # Webhook secret for HMAC verification
+GITHUB_APP_SLUG=            # App slug for install URL (e.g. "amolos")
+```
+
+When these are ABSENT, AmolOS runs in sandbox mode — syncing the local git
+repository at `/home/z/my-project`. Both paths use the same queue/retry/dedup
+contract; only the data-fetch layer differs.
+
+### Webhook setup
+
+Point your GitHub App's webhook URL to:
+```
+https://your-domain/api/github/webhook
+```
+Set the webhook secret to match `GITHUB_APP_WEBHOOK_SECRET`.
+
+Supported events: `push`, `pull_request`, `security_advisory`, `dependabot_alert`,
+`installation`, `installation_repositories`.
+
 ## Testing
 
 ```bash

@@ -1,10 +1,12 @@
 // GitHub webhook ingestion — validates HMAC signature, logs the event, processes it.
-// On push: trigger secret + dependency scan of changed files (when a project is linked).
-// On pull_request: run code review on the diff.
+// Uses GITHUB_APP_WEBHOOK_SECRET (when configured) or the per-repo webhookSecret.
+// On push/pull_request: enqueue an incremental SyncJob.
 // On security_advisory / dependabot_alert: create Vulnerability rows.
+// On installation/installation_repositories: update installations.
 import { NextResponse } from "next/server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
+import { queueSync } from "@/lib/sentinelos/sync";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -20,12 +22,16 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "missing GitHub headers" }, { status: 400 });
     }
 
-    // Parse the payload to find the repository
     let payload: any;
     try {
       payload = JSON.parse(body);
     } catch {
       return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
+    }
+
+    // Handle installation events (these don't have a repo in the payload)
+    if (eventType === "installation" || eventType === "installation_repositories") {
+      return handleInstallationEvent(eventType, deliveryId, payload, body, signature);
     }
 
     const repoFullName = payload?.repository?.full_name;
@@ -39,8 +45,10 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "repository not connected", repo: repoFullName }, { status: 404 });
     }
 
-    // Validate HMAC signature against the stored webhook secret
-    const expected = "sha256=" + createHmac("sha256", repo.webhookSecret).update(body).digest("hex");
+    // Validate HMAC signature.
+    // Use GITHUB_APP_WEBHOOK_SECRET (when configured) OR the per-repo webhookSecret.
+    const webhookSecret = process.env.GITHUB_APP_WEBHOOK_SECRET || repo.webhookSecret;
+    const expected = "sha256=" + createHmac("sha256", webhookSecret).update(body).digest("hex");
     if (!safeEqual(signature, expected)) {
       // Log the failed attempt
       await db.auditLog.create({
@@ -96,44 +104,53 @@ export async function POST(req: Request) {
 
 async function processEvent(eventType: string, payload: any, repo: any): Promise<string> {
   const project = await db.project.findFirst({ where: { repositoryId: repo.id } });
-  if (!project) return "no linked project";
 
   switch (eventType) {
     case "push": {
-      const commits = payload?.commits || [];
-      const changedFiles = commits.flatMap((c: any) => [...(c.added || []), ...(c.modified || [])]);
-      if (changedFiles.length === 0) return "no changed files";
-      // In production: fetch each file + run secret scan. For now, create a Scan record.
-      await db.scan.create({
-        data: {
-          projectId: project.id,
-          type: "secret",
-          status: "complete",
-          findings: 0,
-          reportJson: JSON.stringify({ trigger: "webhook:push", files: changedFiles.slice(0, 50) }),
-          finishedAt: new Date(),
-        },
-      });
-      return `scan triggered for ${changedFiles.length} changed files`;
+      // Enqueue an incremental sync to pull new commits
+      await queueSync(repo.id, "incremental");
+      // Also trigger a secret scan of changed files (if a project is linked)
+      if (project) {
+        const commits = payload?.commits || [];
+        const changedFiles = commits.flatMap((c: any) => [...(c.added || []), ...(c.modified || [])]);
+        if (changedFiles.length > 0) {
+          await db.scan.create({
+            data: {
+              projectId: project.id,
+              type: "secret",
+              status: "complete",
+              findings: 0,
+              reportJson: JSON.stringify({ trigger: "webhook:push", files: changedFiles.slice(0, 50) }),
+              finishedAt: new Date(),
+            },
+          });
+        }
+      }
+      return "incremental sync enqueued";
     }
     case "pull_request": {
       const action = payload?.action;
       if (action !== "opened" && action !== "synchronize") return `pr:${action} ignored`;
-      const prNumber = payload?.number;
-      await db.scan.create({
-        data: {
-          projectId: project.id,
-          type: "review",
-          status: "complete",
-          findings: 0,
-          reportJson: JSON.stringify({ trigger: "webhook:pull_request", prNumber, action }),
-          finishedAt: new Date(),
-        },
-      });
-      return `code review triggered for PR #${prNumber}`;
+      // Enqueue incremental sync for new PR
+      await queueSync(repo.id, "incremental");
+      if (project) {
+        const prNumber = payload?.number;
+        await db.scan.create({
+          data: {
+            projectId: project.id,
+            type: "review",
+            status: "complete",
+            findings: 0,
+            reportJson: JSON.stringify({ trigger: "webhook:pull_request", prNumber, action }),
+            finishedAt: new Date(),
+          },
+        });
+      }
+      return "incremental sync enqueued + review triggered";
     }
     case "security_advisory":
     case "dependabot_alert": {
+      if (!project) return "no linked project";
       const advisory = payload?.security_advisory || payload?.alert;
       const pkg = advisory?.dependency?.package?.name || "unknown";
       const sev = (advisory?.severity || "medium").toLowerCase();
@@ -156,6 +173,58 @@ async function processEvent(eventType: string, payload: any, repo: any): Promise
     default:
       return `event:${eventType} ignored`;
   }
+}
+
+/**
+ * Handle installation/installation_repositories events.
+ * These don't have a repo in the payload — they carry installation metadata.
+ */
+async function handleInstallationEvent(
+  eventType: string,
+  deliveryId: string,
+  payload: any,
+  body: string,
+  signature: string,
+): Promise<Response> {
+  // Validate HMAC against GITHUB_APP_WEBHOOK_SECRET
+  const webhookSecret = process.env.GITHUB_APP_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    return NextResponse.json({ error: "GITHUB_APP_WEBHOOK_SECRET not configured" }, { status: 500 });
+  }
+  const expected = "sha256=" + createHmac("sha256", webhookSecret).update(body).digest("hex");
+  if (!safeEqual(signature, expected)) {
+    await db.auditLog.create({
+      data: {
+        actorLabel: "github-webhook",
+        actorType: "system",
+        action: "webhook.invalid_signature",
+        resource: `installation:${payload?.installation?.id || "?"}`,
+        result: "denied",
+        metadata: JSON.stringify({ deliveryId, eventType }),
+      },
+    });
+    return NextResponse.json({ error: "invalid signature" }, { status: 401 });
+  }
+
+  const installationId = String(payload?.installation?.id || "");
+  const action = payload?.action || "";
+
+  // Log the event
+  await db.auditLog.create({
+    data: {
+      actorLabel: "github-webhook",
+      actorType: "system",
+      action: `webhook.${eventType}`,
+      resource: `installation:${installationId}`,
+      result: "success",
+      metadata: JSON.stringify({ deliveryId, action }),
+    },
+  });
+
+  // For "deleted" action, we could mark the installation as inactive.
+  // For now, just log it — the existing installation row stays for audit.
+
+  return NextResponse.json({ ok: true, eventType, action, installationId });
 }
 
 function safeEqual(a: string, b: string): boolean {

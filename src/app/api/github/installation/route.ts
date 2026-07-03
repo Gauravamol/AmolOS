@@ -16,6 +16,9 @@ import {
   createInstallation,
   createSandboxInstallation,
   listInstallations,
+  fetchAndStoreInstallation,
+  getInstallUrl,
+  hasGitHubApp,
   type AccountType,
 } from "@/lib/sentinelos/github";
 
@@ -40,6 +43,9 @@ export async function POST(req: Request) {
       // Sandbox shortcut — no real GitHub OAuth needed.
       installation = await createSandboxInstallation(orgId);
       sandboxCreated = true;
+    } else if (hasGitHubApp() && body.installationId) {
+      // Real path — fetch installation metadata from GitHub and store it
+      installation = await fetchAndStoreInstallation(orgId, String(body.installationId));
     } else {
       const { installationId, accountLogin, accountType, accountAvatar, permissions } = body as {
         installationId?: string;
@@ -108,7 +114,12 @@ export async function GET() {
       return NextResponse.json({ installations: [], authenticated: false });
     }
     const installations = await listInstallations(orgId);
-    return NextResponse.json({ installations, authenticated: true });
+    return NextResponse.json({
+      installations,
+      authenticated: true,
+      installUrl: hasGitHubApp() ? getInstallUrl() : null,
+      sandbox: !hasGitHubApp(),
+    });
   } catch (e: any) {
     return NextResponse.json(
       { installations: [], error: String(e?.message || e) },

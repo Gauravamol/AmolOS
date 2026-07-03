@@ -18,6 +18,12 @@
 import { db } from "@/lib/db";
 import { execSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import {
+  hasGitHubApp,
+  fetchCommitsFromGitHub,
+  fetchPullRequestsFromGitHub,
+  fetchContributorsFromGitHub,
+} from "./github";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -79,7 +85,7 @@ const MAX_COMMITS_PER_SYNC = 500;
  * (those code paths live in github.ts; this module only needs the path).
  */
 export function isSandboxSyncMode(): boolean {
-  return !process.env.GITHUB_APP_PRIVATE_KEY;
+  return !hasGitHubApp();
 }
 
 // ---------------------------------------------------------------------------
@@ -265,7 +271,120 @@ export async function syncRepository(
     url: string | null;
     defaultBranch: string;
   },
-  _job: { id: string; type: string; attempts: number },
+  job: { id: string; type: string; attempts: number },
+): Promise<SyncStats> {
+  // Branch: real GitHub API vs sandbox git CLI
+  if (hasGitHubApp() && repo.url && repo.url.startsWith("https://github.com/")) {
+    return syncRepositoryFromGitHub(repo, job);
+  }
+
+  // Sandbox path — local git CLI (unchanged, real data)
+  return syncRepositoryFromLocal(repo);
+}
+
+// ---------------------------------------------------------------------------
+// Real GitHub API sync — fetches commits/PRs/contributors via the GitHub App
+// ---------------------------------------------------------------------------
+
+async function syncRepositoryFromGitHub(
+  repo: { id: string; fullName: string; url: string | null; defaultBranch: string },
+  job: { id: string; type: string; attempts: number },
+): Promise<SyncStats> {
+  // Find the installation for this repo's org
+  const dbRepo = await db.repository.findUnique({ where: { id: repo.id } });
+  if (!dbRepo) throw new Error(`Repository ${repo.id} not found`);
+
+  // Find installation via the org
+  const installation = await db.gitHubAppInstallation.findFirst({
+    where: { organizationId: dbRepo.organizationId },
+  });
+  if (!installation) {
+    throw new Error(`No GitHub App installation found for org ${dbRepo.organizationId}`);
+  }
+
+  const [owner, name] = repo.fullName.split("/");
+  const installationId = installation.installationId;
+
+  // For incremental sync, use the last synced commit date as `since`
+  let since: Date | undefined;
+  if (job.type === "incremental") {
+    const lastCommit = await db.commit.findFirst({
+      where: { repositoryId: repo.id },
+      orderBy: { authoredAt: "desc" },
+    });
+    if (lastCommit) since = lastCommit.authoredAt;
+  }
+
+  // Snapshot existing natural keys for dedup
+  const [existingCommitShas, existingPrNumbers, existingContributorLogins] = await Promise.all([
+    db.commit.findMany({ where: { repositoryId: repo.id }, select: { sha: true } }).then((r) => new Set(r.map((x) => x.sha))),
+    db.pullRequest.findMany({ where: { repositoryId: repo.id }, select: { number: true } }).then((r) => new Set(r.map((x) => x.number))),
+    db.contributor.findMany({ where: { repositoryId: repo.id }, select: { login: true } }).then((r) => new Set(r.map((x) => x.login))),
+  ]);
+
+  // 1. Commits
+  const ghCommits = await fetchCommitsFromGitHub(installationId, owner, name, since, MAX_COMMITS_PER_SYNC / 100);
+  let commitsAdded = 0;
+  for (const c of ghCommits) {
+    if (existingCommitShas.has(c.sha)) continue; // dedup — skip existing
+    await db.commit.create({
+      data: {
+        repositoryId: repo.id, sha: c.sha, message: c.message,
+        author: c.author, authorEmail: c.authorEmail, authoredAt: c.authoredAt,
+      },
+    });
+    commitsAdded++;
+  }
+
+  // 2. Pull requests
+  const ghPrs = await fetchPullRequestsFromGitHub(installationId, owner, name, 5);
+  let prsAdded = 0;
+  for (const pr of ghPrs) {
+    if (existingPrNumbers.has(pr.number)) continue; // dedup
+    await db.pullRequest.create({
+      data: {
+        repositoryId: repo.id, number: pr.number, title: pr.title,
+        state: pr.state, author: pr.author, body: pr.body,
+        mergedAt: pr.mergedAt, closedAt: pr.closedAt, createdAt: pr.createdAt,
+      },
+    });
+    prsAdded++;
+  }
+
+  // 3. Contributors
+  const ghContributors = await fetchContributorsFromGitHub(installationId, owner, name, 3);
+  let contributorsAdded = 0;
+  for (const c of ghContributors) {
+    if (existingContributorLogins.has(c.login)) {
+      // Update commit count
+      await db.contributor.update({
+        where: { repositoryId_login: { repositoryId: repo.id, login: c.login } },
+        data: { commits: c.commits, avatarUrl: c.avatarUrl },
+      });
+    } else {
+      await db.contributor.create({
+        data: { repositoryId: repo.id, login: c.login, commits: c.commits, avatarUrl: c.avatarUrl },
+      });
+      contributorsAdded++;
+    }
+  }
+
+  // 4. Totals
+  const [commitsTotal, prsTotal, contributorsTotal] = await Promise.all([
+    db.commit.count({ where: { repositoryId: repo.id } }),
+    db.pullRequest.count({ where: { repositoryId: repo.id } }),
+    db.contributor.count({ where: { repositoryId: repo.id } }),
+  ]);
+
+  return { commitsAdded, prsAdded, contributorsAdded, commitsTotal, prsTotal, contributorsTotal };
+}
+
+// ---------------------------------------------------------------------------
+// Sandbox local git sync (unchanged — real git data, no GitHub API)
+// ---------------------------------------------------------------------------
+
+async function syncRepositoryFromLocal(
+  repo: { id: string; fullName: string; url: string | null; defaultBranch: string },
 ): Promise<SyncStats> {
   const repoPath = resolveLocalRepoPath(repo);
   if (!repoPath) {
@@ -275,112 +394,66 @@ export async function syncRepository(
     );
   }
 
-  // Snapshot the existing SHAs/numbers so we can detect new inserts without
-  // relying on Prisma's "did this upsert create" semantics (the Commit and
-  // Contributor tables have no `createdAt` column to compare against).
+  // Snapshot existing natural keys for dedup
   const [existingCommitShas, existingPrNumbers, existingContributorLogins] = await Promise.all([
     db.commit.findMany({ where: { repositoryId: repo.id }, select: { sha: true } }).then((rows) => new Set(rows.map((r) => r.sha))),
     db.pullRequest.findMany({ where: { repositoryId: repo.id }, select: { number: true } }).then((rows) => new Set(rows.map((r) => r.number))),
     db.contributor.findMany({ where: { repositoryId: repo.id }, select: { login: true } }).then((rows) => new Set(rows.map((r) => r.login))),
   ]);
 
-  // ---- 1. Sync commits (real git log) -------------------------------------
+  // 1. Commits
   const commits = readCommitsFromGit(repoPath, MAX_COMMITS_PER_SYNC);
   let commitsAdded = 0;
   for (const c of commits) {
     const isNew = !existingCommitShas.has(c.sha);
     await db.commit.upsert({
       where: { repositoryId_sha: { repositoryId: repo.id, sha: c.sha } },
-      update: {
-        message: c.message,
-        author: c.author,
-        authorEmail: c.authorEmail,
-        authoredAt: c.authoredAt,
-      },
-      create: {
-        repositoryId: repo.id,
-        sha: c.sha,
-        message: c.message,
-        author: c.author,
-        authorEmail: c.authorEmail,
-        authoredAt: c.authoredAt,
-      },
+      update: { message: c.message, author: c.author, authorEmail: c.authorEmail, authoredAt: c.authoredAt },
+      create: { repositoryId: repo.id, sha: c.sha, message: c.message, author: c.author, authorEmail: c.authorEmail, authoredAt: c.authoredAt },
     });
     if (isNew) commitsAdded++;
   }
 
-  // ---- 2. Sync pull requests (real git refs/pull, if any) -----------------
+  // 2. PRs
   const prs = readPullRequestsFromGit(repoPath);
   let prsAdded = 0;
   for (const pr of prs) {
     const isNew = !existingPrNumbers.has(pr.number);
     await db.pullRequest.upsert({
       where: { repositoryId_number: { repositoryId: repo.id, number: pr.number } },
-      update: {
-        title: pr.title,
-        state: pr.state,
-        author: pr.author,
-        body: pr.body,
-        mergedAt: pr.mergedAt,
-        closedAt: pr.closedAt,
-      },
-      create: {
-        repositoryId: repo.id,
-        number: pr.number,
-        title: pr.title,
-        state: pr.state,
-        author: pr.author,
-        body: pr.body,
-        mergedAt: pr.mergedAt,
-        closedAt: pr.closedAt,
-        createdAt: pr.createdAt,
-      },
+      update: { title: pr.title, state: pr.state, author: pr.author, body: pr.body, mergedAt: pr.mergedAt, closedAt: pr.closedAt },
+      create: { repositoryId: repo.id, number: pr.number, title: pr.title, state: pr.state, author: pr.author, body: pr.body, mergedAt: pr.mergedAt, closedAt: pr.closedAt, createdAt: pr.createdAt },
     });
     if (isNew) prsAdded++;
   }
 
-  // ---- 3. Sync contributors (aggregated from commit authors) --------------
+  // 3. Contributors
   const contributorMap = new Map<string, { commits: number; email: string }>();
   for (const c of commits) {
     const key = c.authorEmail || c.author;
     const existing = contributorMap.get(key);
-    if (existing) {
-      existing.commits++;
-    } else {
-      contributorMap.set(key, { commits: 1, email: c.authorEmail });
-    }
+    if (existing) existing.commits++;
+    else contributorMap.set(key, { commits: 1, email: c.authorEmail });
   }
-
   let contributorsAdded = 0;
   for (const [login, info] of contributorMap) {
     const isNew = !existingContributorLogins.has(login);
     await db.contributor.upsert({
       where: { repositoryId_login: { repositoryId: repo.id, login } },
       update: { commits: info.commits },
-      create: {
-        repositoryId: repo.id,
-        login,
-        commits: info.commits,
-      },
+      create: { repositoryId: repo.id, login, commits: info.commits },
     });
     if (isNew) contributorsAdded++;
   }
 
-  // ---- 4. Total counts ----------------------------------------------------
+  // 4. Totals
   const [commitsTotal, prsTotal, contributorsTotal] = await Promise.all([
     db.commit.count({ where: { repositoryId: repo.id } }),
     db.pullRequest.count({ where: { repositoryId: repo.id } }),
     db.contributor.count({ where: { repositoryId: repo.id } }),
   ]);
 
-  return {
-    commitsAdded,
-    prsAdded,
-    contributorsAdded,
-    commitsTotal,
-    prsTotal,
-    contributorsTotal,
-  };
+  return { commitsAdded, prsAdded, contributorsAdded, commitsTotal, prsTotal, contributorsTotal };
 }
 
 // ---------------------------------------------------------------------------
