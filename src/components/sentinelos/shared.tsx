@@ -20,7 +20,6 @@ export function GlassCard({
   reactive = true,
   elevation,
   shadow,
-  orbs,
   ...props
 }: React.HTMLAttributes<HTMLDivElement> & {
   hover?: boolean;
@@ -28,7 +27,6 @@ export function GlassCard({
   reactive?: boolean;
   elevation?: 1 | 2 | 3 | 4;
   shadow?: "blue" | "purple" | "mint" | "orange" | "red";
-  orbs?: "aurora" | "mint" | "warm" | "cool" | "sunset" | "trust";
 }) {
   const ref = useRef<HTMLDivElement>(null);
 
@@ -54,7 +52,6 @@ export function GlassCard({
         reactive && "glass-reactive",
         elevation && `solid-${elevation}`,
         shadow && `shadow-${shadow}`,
-        orbs && `container-orbs orbs-${orbs}`,
         className
       )}
       {...(props as any)}
@@ -115,7 +112,6 @@ export function StatTile({
   icon: Icon,
   accent = "default",
   sub,
-  orbs,
 }: {
   label: string;
   value: React.ReactNode;
@@ -123,7 +119,6 @@ export function StatTile({
   icon: React.ComponentType<{ className?: string }>;
   accent?: "default" | "blue" | "purple" | "mint" | "orange" | "red";
   sub?: string;
-  orbs?: "aurora" | "mint" | "warm" | "cool" | "sunset" | "trust";
 }) {
   const accentClass = {
     default: "text-foreground",
@@ -135,7 +130,7 @@ export function StatTile({
   }[accent];
 
   return (
-    <GlassCard className="p-5" orbs={orbs}>
+    <GlassCard className="p-5">
       <div className="flex items-start justify-between">
         <div className="space-y-2.5">
           <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">

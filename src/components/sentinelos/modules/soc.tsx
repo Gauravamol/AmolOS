@@ -624,7 +624,7 @@ export function SecurityOperationsCenter() {
           value={threatsLoaded ? criticalThreats : "—"}
           icon={ShieldX}
           accent="red"
-          orbs="sunset"
+         
           sub={
             threatsLoaded
               ? `${activeThreatsCount} un-blocked · ${blockedToday} blocked today`
@@ -636,7 +636,7 @@ export function SecurityOperationsCenter() {
           value={metricsLoaded ? openVulns : "—"}
           icon={Bug}
           accent="orange"
-          orbs="warm"
+         
           sub={
             metricsLoaded
               ? `${vulnBySeverity.critical} critical · ${vulnBySeverity.high} high`
@@ -653,7 +653,7 @@ export function SecurityOperationsCenter() {
           value={agentsLoaded ? activeAgents : "—"}
           icon={Bot}
           accent="blue"
-          orbs="cool"
+         
           sub={
             agentsLoaded
               ? `${agents.length} total · ${idleAgents} idle`
@@ -667,7 +667,7 @@ export function SecurityOperationsCenter() {
         {/* LEFT — span 2 */}
         <div className="space-y-4 lg:col-span-2">
           {/* Live Threat Feed */}
-          <GlassCard orbs="cool" className="overflow-hidden" hover={false}>
+          <GlassCard className="overflow-hidden" hover={false}>
             <CardHeader
               icon={Radar}
               title="Live Threat Feed"
@@ -754,7 +754,7 @@ export function SecurityOperationsCenter() {
           </GlassCard>
 
           {/* Open Findings Queue */}
-          <GlassCard orbs="warm" className="overflow-hidden" hover={false}>
+          <GlassCard className="overflow-hidden" hover={false}>
             <CardHeader
               icon={Bug}
               title="Open Findings Queue"
@@ -793,7 +793,7 @@ export function SecurityOperationsCenter() {
         {/* RIGHT — span 1 */}
         <div className="space-y-4">
           {/* Agent Activity */}
-          <GlassCard orbs="aurora" className="overflow-hidden" hover={false}>
+          <GlassCard className="overflow-hidden" hover={false}>
             <CardHeader
               icon={Cpu}
               title="Agent Activity"
@@ -822,7 +822,7 @@ export function SecurityOperationsCenter() {
           </GlassCard>
 
           {/* Recent Activity */}
-          <GlassCard orbs="trust" className="overflow-hidden" hover={false}>
+          <GlassCard className="overflow-hidden" hover={false}>
             <CardHeader
               icon={Activity}
               title="Recent Activity"
@@ -853,7 +853,7 @@ export function SecurityOperationsCenter() {
       </div>
 
       {/* 4. Bottom row — Active Incidents */}
-      <GlassCard orbs="sunset" className="overflow-hidden" hover={false}>
+      <GlassCard className="overflow-hidden" hover={false}>
         <CardHeader
           icon={Siren}
           title="Active Incidents"
@@ -968,7 +968,7 @@ function ScoreStatTile({
   const offset = c - (Math.min(100, Math.max(0, score)) / 100) * c;
 
   return (
-    <GlassCard orbs="mint" className="p-5">
+    <GlassCard className="p-5">
       <div className="flex items-start justify-between">
         <div className="space-y-2.5">
           <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">

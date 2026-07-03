@@ -649,7 +649,7 @@ export function DashboardOverview() {
           value={awaitingFirstScan ? "—" : score}
           icon={ShieldCheck}
           accent={score >= 80 ? "mint" : score >= 70 ? "orange" : "red"}
-          orbs="aurora"
+         
           sub={
             awaitingFirstScan
               ? "Awaiting first scan"
@@ -661,7 +661,7 @@ export function DashboardOverview() {
           value={awaitingFirstScan ? "—" : activeThreats}
           icon={ShieldAlert}
           accent="orange"
-          orbs="mint"
+         
           sub={
             awaitingFirstScan
               ? "Awaiting first scan"
@@ -675,7 +675,7 @@ export function DashboardOverview() {
           value={awaitingFirstScan ? "—" : openVulns}
           icon={Bug}
           accent={openVulns === 0 ? "mint" : "red"}
-          orbs="warm"
+         
           sub={
             awaitingFirstScan
               ? "Awaiting first scan"
@@ -689,7 +689,7 @@ export function DashboardOverview() {
           value={awaitingFirstScan ? "—" : `${compliancePct}%`}
           icon={Scale}
           accent={compliancePct >= 85 ? "blue" : compliancePct >= 70 ? "orange" : "red"}
-          orbs="cool"
+         
           sub={
             awaitingFirstScan
               ? "Awaiting first scan"
@@ -703,7 +703,7 @@ export function DashboardOverview() {
       {/* 3. Main grid: score breakdown + risk trend (left) | dependency vulns (right) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         {/* LEFT span-2 */}
-        <GlassCard className="p-5 lg:col-span-2" delay={0.18} orbs="trust">
+        <GlassCard className="p-5 lg:col-span-2" delay={0.18}>
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-sm font-semibold tracking-tight">
@@ -1114,7 +1114,7 @@ export function DashboardOverview() {
       </div>
 
       {/* 5. Agent activity fleet strip — real /api/agents/status */}
-      <GlassCard className="p-5" delay={0.4} orbs="aurora">
+      <GlassCard className="p-5" delay={0.4}>
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold tracking-tight">

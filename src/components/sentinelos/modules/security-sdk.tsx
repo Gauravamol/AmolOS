@@ -166,7 +166,7 @@ export function SecuritySdk() {
       />
 
       {/* ===== Install hero ===== */}
-      <GlassCard hover={false} className="overflow-hidden p-0" orbs="aurora">
+      <GlassCard hover={false} className="overflow-hidden p-0">
         <div className="flex items-center gap-2 border-b border-white/5 px-4 py-2.5">
           <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
             Terminal
@@ -267,7 +267,7 @@ export function SecuritySdk() {
       </div>
 
       {/* ===== Live config generator ===== */}
-      <GlassCard hover={false} className="overflow-hidden p-0" orbs="cool">
+      <GlassCard hover={false} className="overflow-hidden p-0">
         <div className="flex flex-wrap items-center gap-2 border-b border-white/5 px-4 py-2.5">
           <Layers className="h-3.5 w-3.5 text-accent-blue" />
           <span className="font-mono text-[11px] text-muted-foreground">sentinel.config.ts</span>

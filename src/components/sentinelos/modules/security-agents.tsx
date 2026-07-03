@@ -524,7 +524,7 @@ function AgentCard({
     <GlassCard
       delay={delay}
       hover
-      orbs={orbsByAgent[agent.id] ?? "aurora"}
+
       className={cn("p-4 h-full", active && "glass-active")}
     >
       <button
@@ -607,7 +607,7 @@ function AgentDetailPanel({
   ];
 
   return (
-    <GlassCard className="flex flex-col gap-4 p-5" hover={false} orbs="aurora">
+    <GlassCard className="flex flex-col gap-4 p-5" hover={false}>
       {/* hero */}
       <div className="flex items-center gap-4">
         <AvatarBubble agent={agent} size="lg" />

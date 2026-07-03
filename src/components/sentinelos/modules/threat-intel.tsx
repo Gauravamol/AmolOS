@@ -379,7 +379,7 @@ function GlobalThreatMap({
   const latLines = Array.from({ length: 5 }, (_, i) => 60 - i * 30);
 
   return (
-    <GlassCard className="relative overflow-hidden p-0" hover={false} orbs="cool">
+    <GlassCard className="relative overflow-hidden p-0" hover={false}>
       {/* header strip — editorial, calm */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-5 py-3.5">
         <div className="flex items-center gap-2">
@@ -755,7 +755,7 @@ function AttackAnalytics({ trend }: { trend: AttackTrend[] }) {
   ];
 
   return (
-    <GlassCard className="p-5" orbs="warm">
+    <GlassCard className="p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Activity className="h-4 w-4 text-accent-purple" />
@@ -880,7 +880,7 @@ function AttackTimeline({ threats }: { threats: ThreatEvent[] }) {
   }, [threats]);
 
   return (
-    <GlassCard className="p-5" orbs="aurora">
+    <GlassCard className="p-5">
       <div className="mb-4 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Siren className="h-4 w-4 text-accent-orange" />
@@ -1030,7 +1030,7 @@ function IpIntelPanel() {
     : "—";
 
   return (
-    <GlassCard className="p-5" orbs="trust">
+    <GlassCard className="p-5">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Network className="h-4 w-4 text-accent-blue" />
